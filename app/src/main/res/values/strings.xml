@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RimpyDroid</string>
+    <string name="download_channel_name">Mod downloads</string>
+    <string name="download_channel_desc">Progress of Steam Workshop downloads</string>
+    <string name="files_channel_name">Copying and ZIP files</string>
+    <string name="files_channel_desc">Progress of copying the mods of a collection and of making its ZIP file</string>
+    <string name="update_channel_name">Mod updates</string>
+    <string name="update_channel_desc">Tells you once a day when installed mods have updates</string>
+</resources>
