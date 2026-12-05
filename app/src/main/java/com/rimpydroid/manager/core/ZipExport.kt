@@ -133,7 +133,8 @@ object ZipExport {
         } catch (e: Exception) {
             for ((tmp, _) in written) tmp.delete()
             for (i in 1..parts.size.coerceAtLeast(1)) File(outDir, ".zipping-$i.tmp").delete()
-            throw e
+            // a full disk is said in words the person can act on; every other error is passed on as it is
+            throw if (e is IOException) DiskErrors.friendly(e, outDir) else e
         }
     }
 

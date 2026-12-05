@@ -3,20 +3,22 @@ package com.rimpydroid.manager.ui
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,16 +35,28 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.rimpydroid.manager.core.ModRow
+import com.rimpydroid.manager.core.SwipeIntent
+import com.rimpydroid.manager.core.SwipeTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // Moving mods in the load order by dragging, and switching them with a swipe.
 
@@ -316,44 +330,194 @@ fun DragHandleIcon(modifier: Modifier = Modifier) {
     )
 }
 
+/** Holds the animation that slides a row, so that a new touch can stop it. */
+private class SwipeSettle {
+    var job: Job? = null
+}
+
 /**
- * A row that is switched on or off by swiping it to either side. The row slides back after the swipe: what it shows
- * follows from the change of the list.
+ * A row that slides aside to show a button ("Disable" or "Enable") when a finger swipes it sideways. The mod is switched
+ * only when that button is tapped: a swipe made by mistake only shows the button, and a tap on the row puts it away again.
+ *
+ * Scrolling must never slide a row, so the touch is not handed to a ready-made swipe component (those decide by speed and
+ * also take diagonal movements). It is read here and judged by [SwipeTracker]: the finger has to move a clear distance,
+ * clearly sideways, to be a swipe at all; anything else is left to the list; and the button stays shown only when the row
+ * was slid far enough and did not wander up or down. The movements are consumed only once it is a swipe, so the list scrolls
+ * normally, the switch and the drag handle keep their own touches, and a touch that the list or the handle has already
+ * taken is never a swipe.
+ *
+ * [open] says whether the screen wants this row's button shown: the screen keeps one row open at a time and puts it away
+ * when the list scrolls. [onOpenChange] tells the screen that the row opened or closed by itself (a swipe, a tap on the
+ * row, the button).
  */
 @Composable
 fun SwipeToToggleRow(
     active: Boolean,
     enabled: Boolean,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val toggle by rememberUpdatedState(onToggle)
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) toggle()
-            false
-        },
-    )
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = enabled,
-        enableDismissFromEndToStart = enabled,
-        gesturesEnabled = enabled,
-        backgroundContent = {
-            val direction = state.dismissDirection
-            if (direction != SwipeToDismissBoxValue.Settled) {
-                val fill = if (active) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                val onFill = if (active) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    val openChange by rememberUpdatedState(onOpenChange)
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val settle = remember { SwipeSettle() }
+    var offset by remember { mutableFloatStateOf(0f) } // where the row is shown now (px)
+    var rest by remember { mutableFloatStateOf(0f) } // where it comes to rest: 0 closed, or the open place on one side (px)
+    var showAction by remember { mutableStateOf(false) } // the button is part of the screen only while it can be seen
+
+    /** Slides the row to [target] (0 closes it) and remembers that it rests there. */
+    fun slideTo(target: Float) {
+        settle.job?.cancel()
+        rest = target
+        val from = offset
+        if (from == target) {
+            if (target == 0f) showAction = false
+            return
+        }
+        settle.job = scope.launch {
+            animate(from, target, animationSpec = tween(160)) { v, _ -> offset = v }
+            if (target == 0f) showAction = false
+        }
+    }
+
+    // a row that cannot be swiped any more (a selection began, a drag started) must not stay half way
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            settle.job?.cancel()
+            offset = 0f
+            rest = 0f
+            showAction = false
+        }
+    }
+    // another row was opened, or the list began to scroll: this one is put away
+    LaunchedEffect(open) {
+        if (!open && rest != 0f) slideTo(0f)
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    // the children (the switch, the row itself) see the touch first and may use it: that does not matter here
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // a touch that comes while the row is still sliding takes it to where it was going
+                    if (settle.job?.isActive == true) {
+                        settle.job?.cancel()
+                        offset = rest
+                    }
+                    val wasOpen = rest != 0f
+                    val tracker = SwipeTracker(size.width.toFloat(), density, down.position.x, rest)
+                    var lastRest = rest
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            tracker.cancel() // the system took the touch away
+                            break
+                        }
+                        if (event.changes.count { it.pressed } > 1) tracker.cancel() // a second finger
+                        if (!change.pressed) {
+                            if (tracker.isSwipe) change.consume()
+                            break
+                        }
+                        val d = change.positionChange()
+                        tracker.move(d.x, d.y, takenByOther = change.isConsumed)
+                        // only a swipe keeps the movements; everything else stays with the list
+                        if (tracker.isSwipe) {
+                            change.consume()
+                            if (!showAction) showAction = true
+                        }
+                        offset = tracker.offset
+                        val now = tracker.restingOffset()
+                        if (tracker.isSwipe && now != lastRest) {
+                            lastRest = now
+                            if (now != 0f) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }
+                    val target = tracker.restingOffset()
+                    slideTo(target)
+                    if ((target != 0f) != wasOpen) openChange(target != 0f)
+                }
+            },
+    ) {
+        if (showAction) {
+            SwipeAction(
+                Modifier.matchParentSize(),
+                active = active,
+                offset = { offset },
+                onClick = {
+                    toggle()
+                    slideTo(0f)
+                    openChange(false)
+                },
+            )
+        }
+        // the row must hide the button behind it when it is at rest
+        Box(
+            Modifier
+                .graphicsLayer { translationX = offset }
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            content()
+            if (rest != 0f) {
+                // while the button is shown, a tap on the row only puts the row back: it does not open the mod or press its switch
                 Box(
-                    Modifier.fillMaxSize().background(fill).padding(horizontal = 20.dp),
-                    contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
-                ) {
-                    Text(if (active) tr("Disable") else tr("Enable"), color = onFill, style = MaterialTheme.typography.labelLarge)
+                    Modifier
+                        .matchParentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClickLabel = tr("Close"),
+                        ) {
+                            slideTo(0f)
+                            openChange(false)
+                        },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The button that the slid row uncovers: the word for what it does, on a strip of colour as wide as [SwipeIntent.REVEAL_DP]
+ * and as high as the row, on the side the row has moved away from (red for "Disable"). [offset] is read only while placing
+ * it, so a swipe does not recompose anything.
+ */
+@Composable
+private fun SwipeAction(modifier: Modifier, active: Boolean, offset: () -> Float, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val label = if (active) tr("Disable") else tr("Enable")
+    val container = if (active) scheme.error else scheme.primary
+    val onContainer = if (active) scheme.onError else scheme.onPrimary
+    Box(
+        modifier
+            .layout { measurable, constraints ->
+                val w = minOf(SwipeIntent.revealWidth(density).roundToInt(), constraints.maxWidth)
+                val placeable = measurable.measure(Constraints.fixed(w, constraints.maxHeight))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    // the row moved to the right: the button is at the left of the screen, whichever way the text runs
+                    val x = if (offset() >= 0f) 0 else constraints.maxWidth - w
+                    placeable.place(x, 0)
                 }
             }
-        },
+            .background(container)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        // the row must hide the colour behind it when it is at rest
-        Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
+        Text(
+            label,
+            color = onContainer,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
     }
 }

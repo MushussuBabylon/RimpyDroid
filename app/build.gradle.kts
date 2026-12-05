@@ -21,10 +21,10 @@ android {
         applicationId = "com.rimpydroid.manager"
         minSdk = 26
         targetSdk = 35
-        // versionName is what people read ("1.0"). versionCode is what Android compares: it may only go up, or an
+        // versionName is what people read ("1.1"). versionCode is what Android compares: it may only go up, or an
         // installed copy cannot be updated by this one.
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // The signing key is deliberately NOT in the repository: whoever can read it can sign an "update" of this app
@@ -118,7 +118,7 @@ kotlin {
 dependencies {
     // --- UI -------------------------------------------------------------------
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")

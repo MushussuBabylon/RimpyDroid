@@ -67,14 +67,22 @@ object FileUtil {
      * folders and files called [skip] are left out. [control] is asked before every file, so a copy can be stopped.
      * Throws IOException when something cannot be copied.
      */
-    fun copyTree(src: File, dst: File, skip: Set<String> = emptySet(), control: JobControl? = null) {
+    fun copyTree(src: File, dst: File, skip: Set<String> = emptySet(), control: JobControl? = null, preserveTimes: Boolean = false) {
         if (!dst.isDirectory && !dst.mkdirs() && !dst.isDirectory) throw java.io.IOException(Msg.t("Could not create {0}", dst.path))
         for (c in src.listFiles().orEmpty()) {
             control?.check()
             if (java.nio.file.Files.isSymbolicLink(c.toPath()) || c.name in skip) continue
             val target = File(dst, c.name)
-            if (c.isDirectory) copyTree(c, target, skip, control) else c.copyTo(target, overwrite = true)
+            if (c.isDirectory) {
+                copyTree(c, target, skip, control, preserveTimes)
+            } else {
+                c.copyTo(target, overwrite = true)
+                // a copy is "new" to the file system; the age of a mod decides which copy of it is the newer one, so it is kept
+                if (preserveTimes) target.setLastModified(c.lastModified())
+            }
         }
+        // after the children: adding a file changes the time of its folder
+        if (preserveTimes) dst.setLastModified(src.lastModified())
     }
 
     /** Number of files below [dir] and their size, leaving out symbolic links and what is called [skip]. */

@@ -38,7 +38,7 @@ A free, open-source mod manager for **RimWorld on Android**, in the spirit of Ri
 
 ## Main features
 
-- **Workshop** search and browse, background downloads, one-tap updates (only changed parts are fetched).
+- **Workshop** search and browse, background downloads, one-tap updates (only changed parts are fetched). In the Steam browser, tap the **+** on the upper right corner of a mod's picture to put it on a download list without opening its page; the **Download** button at the bottom then downloads everything on the list (and the mod whose page is open).
 - **Load order:** sort like RimPy / RimSort, drag to reorder, select several mods, undo and redo.
 - **Problems:** missing dependencies, wrong order, incompatible or outdated mods, with one-tap fixes.
 - **Collections:** keep a Workshop collection as one unit, or make your own. Each has its own folder with copies of its mods, so you can restore them or share them as a ZIP. Mods that are *not* from the Workshop (local ones) can be in a collection too: they are copied and known by their folder name.
@@ -47,7 +47,9 @@ A free, open-source mod manager for **RimWorld on Android**, in the spirit of Ri
 
 ## Tips
 
-- On the **Mods** tab: the magnifier searches, **Filter** picks a collection, and **Sort** chooses the order.
+- On the **Mods** tab: the magnifier searches (the **.\*** button next to the field shows ready patterns: **^** starts with, **$** ends with, **^$** exact match, **|** any word, **.\*** your own regular expression. Pick one and type plain words, there is nothing to write), **Filter** picks a collection, and **Sort** chooses the order.
+- To switch a mod, slide a mod row sideways: **Disable** (or **Enable**) appears, and the mod changes only when you tap it. Scrolling never switches a mod.
+- **Make ZIP** (in the Mods menu) puts your mods in a ZIP in `RimpyDroid/Exports`, which you can share to another app. RimDroid cannot receive shared files, so the dialog has **Open RimDroid**: pick the ZIP in its mod installer. **Install from ZIP** takes several ZIP files at once.
 - If Steam does not connect, try a VPN or another DNS.
 - Mods without a `packageId` in `About.xml` cannot be put in the load order.
 - Only public Workshop items can be downloaded.
@@ -88,7 +90,7 @@ No account and no personal data: the app signs in to Steam anonymously and only 
 
 ## أهم المزايا
 
-- **الورشة:** بحث وتصفح، تنزيل في الخلفية، تحديث بنقرة واحدة (تُجلب الأجزاء المتغيرة فقط).
+- **الورشة:** بحث وتصفح، تنزيل في الخلفية، تحديث بنقرة واحدة (تُجلب الأجزاء المتغيرة فقط). وفي متصفح Steam اضغط علامة **+** في الزاوية العليا اليمنى من صورة المود لإضافته إلى قائمة تنزيل دون فتح صفحته، ثم يُنزّل زر **تنزيل** في الأسفل كل ما في القائمة (والمود المفتوح صفحته).
 - **ترتيب التحميل:** ترتيب مثل RimPy وRimSort، سحب لإعادة الترتيب، تحديد عدة مودات، تراجع وإعادة.
 - **المشاكل:** اعتماديات ناقصة، ترتيب خاطئ، مودات متعارضة أو قديمة، مع إصلاح بنقرة واحدة.
 - **المجموعات:** احتفظ بمجموعة من الورشة كوحدة واحدة أو أنشئ مجموعتك. لكل مجموعة مجلد خاص بنسخ من مودّاتها، فيمكنك استرجاعها أو مشاركتها بملف ZIP. والمودات **غير القادمة من الورشة** (المحلية) يمكن إضافتها إلى مجموعة أيضاً: تُنسخ وتُعرف باسم مجلدها.
@@ -97,7 +99,9 @@ No account and no personal data: the app signs in to Steam anonymously and only 
 
 ## نصائح
 
-- في تبويب **المودات**: العدسة للبحث، و**تصفية** لاختيار مجموعة، و**ترتيب** لاختيار طريقة الترتيب.
+- في تبويب **المودات**: العدسة للبحث (والزر **.\*** بجانب الحقل يعرض أنماطاً جاهزة: **^** يبدأ بـ، **$** ينتهي بـ، **^$** تطابق تام، **|** أي كلمة، **.\*** تعبيرك النمطي الخاص. اختر نمطاً واحداً واكتب كلمات عادية، فلا شيء تكتبه من الرموز)، و**تصفية** لاختيار مجموعة، و**ترتيب** لاختيار طريقة الترتيب.
+- لتفعيل مود أو تعطيله، اسحب صفّه جانبياً فيظهر زر **تعطيل** (أو **تفعيل**)، ولا يتغيّر المود إلا عندما تضغط عليه. والتمرير لا يغيّر أي مود أبداً.
+- **إنشاء ZIP** (في قائمة المودات) يضع مودّاتك في ملف ZIP داخل `RimpyDroid/Exports` ويمكنك مشاركته مع تطبيق آخر. أما RimDroid فلا يستقبل الملفات المشاركة، لذلك في النافذة زر **فتح RimDroid**: اختر الملف من مثبّت المودات فيه. و**التثبيت من ZIP** يقبل عدة ملفات ZIP دفعة واحدة.
 - إن لم يتصل التطبيق بـ Steam فجرّب VPN أو DNS آخر.
 - المودات التي ليس لها `packageId` في `About.xml` لا يمكن وضعها في ترتيب التحميل.
 - لا يمكن تنزيل إلا عناصر الورشة العامة.

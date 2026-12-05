@@ -5,8 +5,10 @@ import android.os.Environment
 import com.rimpydroid.manager.core.AppConfig
 import com.rimpydroid.manager.core.OfficialDlc
 import com.rimpydroid.manager.core.RecentSearches
+import com.rimpydroid.manager.core.RegexPreset
 import com.rimpydroid.manager.core.StorageLayout
 import com.rimpydroid.manager.core.ThemeColors
+import com.rimpydroid.manager.core.WorkshopFolders
 import java.io.File
 
 /** The user's choices, kept in SharedPreferences. */
@@ -49,6 +51,8 @@ class Settings(context: Context) {
             appliedCollection = prefs.getLong(K_APPLIED_COLLECTION, d.appliedCollection),
             textScale = AppConfig.nearestTextScale(prefs.getInt(K_TEXT_SCALE, d.textScale)),
             offerCopiedLinks = prefs.getBoolean(K_OFFER_LINKS, d.offerCopiedLinks),
+            workshopFolders = WorkshopFolders.FolderStyle.parse(prefs.getString(K_WORKSHOP_FOLDERS, null)),
+            regexPreset = RegexPreset.parse(prefs.getString(K_REGEX_PRESET, null)),
         )
     }
 
@@ -78,6 +82,8 @@ class Settings(context: Context) {
             .putLong(K_APPLIED_COLLECTION, c.appliedCollection)
             .putInt(K_TEXT_SCALE, AppConfig.nearestTextScale(c.textScale))
             .putBoolean(K_OFFER_LINKS, c.offerCopiedLinks)
+            .putString(K_WORKSHOP_FOLDERS, c.workshopFolders.name)
+            .putString(K_REGEX_PRESET, c.regexPreset.name)
             .apply()
     }
 
@@ -156,6 +162,8 @@ class Settings(context: Context) {
         const val K_APPLIED_COLLECTION = "applied_collection"
         const val K_TEXT_SCALE = "text_scale"
         const val K_OFFER_LINKS = "offer_copied_links"
+        const val K_WORKSHOP_FOLDERS = "workshop_folders"
+        const val K_REGEX_PRESET = "regex_preset"
         const val K_RECENT_SEARCHES = "recent_searches"
         const val K_LAST_OFFERED = "last_offered_link"
         const val K_LAST_CLIP = "last_clip_stamp"

@@ -90,7 +90,7 @@ object ModScanner {
 
     private val numericName = Regex("^\\d{6,}$")
 
-    /** Workshop id from About/PublishedFileId.txt, else from a purely numeric folder name. */
+    /** Workshop id from About/PublishedFileId.txt, else from a purely numeric folder name, else from the record of RimpyDroid (.rimpydroid.json). */
     fun readWorkshopId(modDir: File, aboutDir: File): Long? {
         val f = FileUtil.childIgnoreCase(aboutDir, "PublishedFileId.txt")
         if (f != null && f.isFile) {
@@ -99,7 +99,8 @@ object ModScanner {
             if (id != null && id > 0) return id
         }
         if (numericName.matches(modDir.name)) return modDir.name.toLongOrNull()
-        return null
+        // a folder named after the title ("Title_123") is known by the record RimpyDroid keeps in the folder it downloaded into
+        return InstallInfo.read(modDir)?.workshopId?.takeIf { it > 0 }
     }
 
     private val previewNames = listOf("Preview.png", "Preview.jpg", "Preview.jpeg", "ModIcon.png", "ModIcon.jpg")

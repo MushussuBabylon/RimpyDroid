@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The folders the app may hand to other apps as a "content://" link (see the provider in AndroidManifest.xml). It is
+    used for one thing only: sharing the ZIP of mods that was made in RimpyDroid/Exports. That folder is chosen by the
+    person (it can be on an SD card), so no narrower path would cover every choice. The provider is not exported and a
+    link is only made for a ZIP the person is sharing right now; the other app can read that one file and nothing else.
+-->
+<paths>
+    <root-path name="exported_zip" path="" />
+</paths>

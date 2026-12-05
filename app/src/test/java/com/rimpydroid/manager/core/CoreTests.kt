@@ -840,7 +840,7 @@ nonsense line without ids"""
         assertEquals(installed.dir, plans[0].installDir)
         assertTrue(plans[0].isUpdate)
         assertEquals(0L, plans[0].sizeHint)
-        assertEquals(File(modsDir, "222"), plans[1].installDir)
+        assertEquals(File(modsDir, "Fresh"), plans[1].installDir) // the default style names a new folder after the mod
         assertFalse(plans[1].isUpdate)
         assertEquals(2000L, plans[1].sizeHint)
         assertEquals("3", plans[1].expectedManifest)

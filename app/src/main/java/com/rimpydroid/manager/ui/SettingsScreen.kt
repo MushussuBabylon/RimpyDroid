@@ -48,6 +48,7 @@ import com.rimpydroid.manager.R
 import com.rimpydroid.manager.core.AppConfig
 import com.rimpydroid.manager.core.GameLocator
 import com.rimpydroid.manager.core.ThemeColors
+import com.rimpydroid.manager.core.WorkshopFolders
 import com.rimpydroid.manager.service.DownloadQueue
 import kotlin.math.roundToInt
 
@@ -300,6 +301,45 @@ private fun DownloadSettingsCard(vm: AppViewModel, cfg: AppConfig) {
             summary = tr("When you copy a Workshop link and open the app, it offers to open that link. The clipboard is looked at once for each copy."),
             trailing = { Switch(checked = cfg.offerCopiedLinks, onCheckedChange = { on -> vm.updateConfig { it.copy(offerCopiedLinks = on) } }) },
         )
+        CardDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(tr("Folder names of new Workshop downloads"), style = MaterialTheme.typography.bodyLarge)
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.NAME_ONLY,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.NAME_ONLY) } },
+                    label = { Text(tr("Name only")) },
+                )
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.NAME_AND_ID,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.NAME_AND_ID) } },
+                    label = { Text(tr("Name and id")) },
+                )
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.ID_ONLY,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.ID_ONLY) } },
+                    label = { Text(tr("Id only")) },
+                )
+            }
+            Text(
+                tr(
+                    "Example: {0}",
+                    when (cfg.workshopFolders) {
+                        WorkshopFolders.FolderStyle.NAME_ONLY -> "Mod Name"
+                        WorkshopFolders.FolderStyle.NAME_AND_ID -> "Mod Name_1234567890"
+                        WorkshopFolders.FolderStyle.ID_ONLY -> "1234567890"
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                tr("Only new downloads are named this way; folders that are already there keep their names and are updated in place. A mod is known by its Workshop id, not by its folder name, so updates work with any of them. With the name only, a second mod with the same name gets its id added."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

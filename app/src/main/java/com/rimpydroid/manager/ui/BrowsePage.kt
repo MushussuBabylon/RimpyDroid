@@ -36,8 +36,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,7 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.rimpydroid.manager.AppLog
+import com.rimpydroid.manager.core.DownloadList
 import com.rimpydroid.manager.service.TaskStatus
+import org.json.JSONObject
 import java.util.UUID
 
 private const val BROWSE_HOME = "https://steamcommunity.com/app/294100/workshop/"
@@ -71,14 +75,134 @@ private fun itemIdOf(url: String): Long? = itemPage.find(url)?.groupValues?.get(
  * every frame of the page, also to other sites embedded in it, so a call only counts when it carries [secret], which
  * only the script of this app (see [buttonScript]) knows.
  */
-class BrowseBridge(private val secret: String, private val onDownload: (Long) -> Unit) {
+class BrowseBridge(
+    private val secret: String,
+    private val onDownload: (Long) -> Unit,
+    private val onQueue: (Long, Boolean) -> Unit,
+) {
     @JavascriptInterface
     fun download(id: String?, key: String?) {
         if (key == null || key != secret) return
         val value = id?.trim()?.toLongOrNull() ?: return
         if (value > 0) onDownload(value)
     }
+
+    /** The "+" on the picture of a mod was switched on or off: the mod goes on the download list, or off it. */
+    @JavascriptInterface
+    fun queue(id: String?, key: String?, on: Boolean) {
+        if (key == null || key != secret) return
+        val value = id?.trim()?.toLongOrNull() ?: return
+        if (DownloadList.valid(value)) onQueue(value, on)
+    }
 }
+
+/**
+ * Puts a round "+" on the upper right corner of the picture of every mod on a Workshop page (also of the ones that load later),
+ * so that a mod can be marked for download without opening its page. The mod is found by the link to its page that holds its
+ * picture, not by the markup around it, so a change of the layout of Steam does not take the buttons away; the button is put
+ * inside the parent of the picture and placed over its corner, so it follows the card when the page is moved around. A tap on it
+ * only marks the mod (the page does not open): "+" becomes a tick, a second tap takes the mark off. The app is the owner of the
+ * list: it answers every change by sending the whole list back through `__rimpySet`, so the buttons always show what is on it
+ * (after Download, Clear, a refused "+" or another page).
+ */
+private fun plusScript(add: String, remove: String, secret: String): String {
+    return """
+(function () {
+  try {
+    if (window.__rimpyPlus) return;
+    window.__rimpyPlus = true;
+    var ADD = ${JSONObject.quote(add)};
+    var REMOVE = ${JSONObject.quote(remove)};
+    var KEY = ${JSONObject.quote(secret)};
+    var SIZE = 36;
+    var queued = {};
+    var buttons = [];
+
+    var idOf = function (a) {
+      var h = a.getAttribute('href') || '';
+      if (h.indexOf('filedetails') < 0) return null;
+      var m = /[?&]id=(\d{6,12})(?:[&#]|${'$'})/.exec(h);
+      return m ? m[1] : null;
+    };
+    var look = function (b) {
+      var on = queued[b.__id] === true;
+      b.textContent = on ? '\u2713' : '+';
+      b.setAttribute('aria-label', on ? REMOVE : ADD);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.style.background = on ? '#1565c0' : '#1b7f3b';
+    };
+    var place = function (b) {
+      var img = b.__img;
+      if (!img || !b.parentElement) return;
+      var w = img.offsetWidth;
+      if (!w) return;
+      b.style.left = Math.max(0, img.offsetLeft + w - SIZE - 4) + 'px';
+      b.style.top = (img.offsetTop + 4) + 'px';
+    };
+    var make = function (id) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.__id = id;
+      b.setAttribute('data-rimpy-plus', id);
+      b.style.cssText = 'position:absolute;z-index:5;width:' + SIZE + 'px;height:' + SIZE + 'px;padding:0;margin:0;' +
+        'border:2px solid #fff;border-radius:50%;color:#fff;font:700 22px/1 sans-serif;text-align:center;' +
+        'box-shadow:0 1px 4px rgba(0,0,0,.6);-webkit-tap-highlight-color:transparent;cursor:pointer;';
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        var want = queued[id] !== true;
+        queued[id] = want;
+        for (var i = 0; i < buttons.length; i++) if (buttons[i].__id === id) look(buttons[i]);
+        RimpyDroid.queue(id, KEY, want);
+      }, true);
+      return b;
+    };
+    var scan = function () {
+      buttons = buttons.filter(function (b) { return b.isConnected; });
+      var links = document.querySelectorAll('a[href*="filedetails"]');
+      for (var i = 0; i < links.length; i++) {
+        var a = links[i];
+        var id = idOf(a);
+        if (!id) continue;
+        // the picture of the mod: the biggest image inside the link (links with no picture, like titles, get nothing)
+        var imgs = a.querySelectorAll('img');
+        var img = null, area = 0;
+        for (var j = 0; j < imgs.length; j++) {
+          var s = imgs[j].offsetWidth * imgs[j].offsetHeight;
+          if (s > area) { area = s; img = imgs[j]; }
+        }
+        if (!img || img.offsetWidth < 48 || img.offsetHeight < 48) continue;
+        var p = img.parentElement;
+        while (p && p !== document.body && getComputedStyle(p).display === 'inline') p = p.parentElement;
+        if (!p) continue;
+        var b = p.querySelector('button[data-rimpy-plus="' + id + '"]');
+        if (!b) {
+          if (getComputedStyle(p).position === 'static') p.style.position = 'relative';
+          b = make(id);
+          p.appendChild(b);
+          buttons.push(b);
+          look(b);
+        }
+        b.__img = img;
+        place(b);
+      }
+    };
+    window.__rimpySet = function (ids) {
+      queued = {};
+      for (var i = 0; i < ids.length; i++) queued[String(ids[i])] = true;
+      for (var j = 0; j < buttons.length; j++) look(buttons[j]);
+    };
+    scan();
+    setInterval(scan, 1000);
+    window.addEventListener('resize', scan);
+  } catch (e) {}
+})();
+"""
+}
+
+/** What is on the download list, sent to the page so that its "+" buttons show it. */
+private fun listScript(queue: List<Long>): String = "window.__rimpySet && window.__rimpySet(" + DownloadList.toScriptArray(queue) + ");"
 
 /** Adds a Download button under every mod and collection on a Workshop page (also to the ones that load later). */
 private fun buttonScript(label: String, secret: String): String {
@@ -121,9 +245,13 @@ private fun buttonScript(label: String, secret: String): String {
 private fun createBrowser(
     context: Context,
     label: () -> String,
+    addLabel: () -> String,
+    removeLabel: () -> String,
+    queue: () -> List<Long>,
     onUrl: (String) -> Unit,
     onProgress: (Int) -> Unit,
     onDownload: (Long) -> Unit,
+    onQueue: (Long, Boolean) -> Unit,
     onGone: () -> Unit,
 ): WebView {
     // Steam asks for a birth date before it shows some mods; these cookies answer it, and keep the page in English.
@@ -141,7 +269,7 @@ private fun createBrowser(
         settings.allowContentAccess = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.setGeolocationEnabled(false)
-        addJavascriptInterface(BrowseBridge(secret, onDownload), "RimpyDroid")
+        addJavascriptInterface(BrowseBridge(secret, onDownload, onQueue), "RimpyDroid")
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 onProgress(newProgress)
@@ -184,6 +312,8 @@ private fun createBrowser(
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 view?.evaluateJavascript(buttonScript(label(), secret), null)
+                // the "+" on the pictures, then what is on the download list (a new page starts with nothing marked)
+                view?.evaluateJavascript(plusScript(addLabel(), removeLabel(), secret) + listScript(queue()), null)
             }
         }
         loadUrl(BROWSE_HOME)
@@ -194,13 +324,21 @@ private fun createBrowser(
 @Composable
 fun BrowsePage(vm: AppViewModel) {
     val tasks by vm.downloads.collectAsState()
+    val queue by vm.workshopQueue.collectAsState()
     var web by remember { mutableStateOf<WebView?>(null) }
     var url by remember { mutableStateOf(BROWSE_HOME) }
     var progress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     val label = tr("Download")
+    val addLabel = tr("Add to the download list")
+    val removeLabel = tr("Remove from the download list")
     val itemId = itemIdOf(url)
     val busy = tasks.count { it.status == TaskStatus.RUNNING || it.status == TaskStatus.QUEUED }
+    // what Download downloads: the marked mods, and the mod whose page is open
+    val toDownload = DownloadList.toDownload(queue, itemId)
+
+    // the "+" buttons of the page show what is on the list: it is sent whenever the list changes
+    LaunchedEffect(queue, web) { web?.evaluateJavascript(listScript(queue), null) }
 
     // Back goes to the previous Workshop page first, and closes the browser when there is none.
     BackHandler(enabled = canGoBack) { web?.goBack() }
@@ -241,12 +379,20 @@ fun BrowsePage(vm: AppViewModel) {
                         createBrowser(
                             context = ctx,
                             label = { label },
+                            addLabel = { addLabel },
+                            removeLabel = { removeLabel },
+                            queue = { vm.workshopQueue.value },
                             onUrl = { next ->
                                 url = next
                                 canGoBack = web?.canGoBack() == true
                             },
                             onProgress = { progress = it },
                             onDownload = { id -> vm.downloadMissing(listOf(id)) },
+                            onQueue = { id, on ->
+                                // called from a thread of the page: the list changes here, the page is told on the main thread
+                                vm.queueWorkshop(id, on)
+                                Handler(Looper.getMainLooper()).post { web?.evaluateJavascript(listScript(vm.workshopQueue.value), null) }
+                            },
                             onGone = {
                                 web = null
                                 vm.closePage()
@@ -268,7 +414,12 @@ fun BrowsePage(vm: AppViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        if (itemId != null) tr("Download this mod") else tr("Open a mod to download it, or tap Download under a mod."),
+                        when {
+                            queue.isEmpty() && itemId != null -> tr("Download this mod")
+                            queue.isEmpty() -> tr("Tap + on a mod to add it to the download list, or open a mod to download it.")
+                            itemId != null && itemId !in queue -> tr("Download list: {0}, and this mod", queue.size)
+                            else -> tr("Download list: {0}", queue.size)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -277,8 +428,13 @@ fun BrowsePage(vm: AppViewModel) {
                     if (busy > 0) {
                         Text(tr("{0} downloading", busy), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
-                    if (itemId != null) {
-                        Button(onClick = { vm.downloadMissing(listOf(itemId)) }) { Text(label) }
+                    if (queue.isNotEmpty()) {
+                        TextButton(onClick = { vm.clearWorkshopQueue() }) { Text(tr("Clear")) }
+                    }
+                    if (toDownload.isNotEmpty()) {
+                        Button(onClick = { vm.downloadWorkshopQueue(itemId) }) {
+                            Text(if (toDownload.size > 1) tr("Download ({0})", toDownload.size) else label)
+                        }
                     }
                 }
             }

@@ -49,6 +49,10 @@ data class AppConfig(
     val textScale: Int = TEXT_SCALE_DEFAULT,
     /** When the app opens and a Workshop link is on the clipboard, offer to look at it. */
     val offerCopiedLinks: Boolean = true,
+    /** How the folder of a NEW Workshop download is named: "Title", "Title_123" or "123" (see [WorkshopFolders]). Existing folders are never renamed. */
+    val workshopFolders: WorkshopFolders.FolderStyle = WorkshopFolders.FolderStyle.DEFAULT,
+    /** The ready pattern of the "Regex" button of the search bar that was chosen last (see [RegexPreset]); it is kept between runs. */
+    val regexPreset: RegexPreset = RegexPreset.DEFAULT,
 ) {
     val gameDirFile: File? get() = gameDir.trim().takeIf { it.isNotEmpty() }?.let { File(it) }
 

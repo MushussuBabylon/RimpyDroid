@@ -27,7 +27,7 @@ internal fun helpReference(): List<HelpTopic> {
     group(
         tr("Mods tab: top bar"),
         tr("Save") to tr("Writes ModsConfig.xml. Appears only when automatic saving is off."),
-        tr("Search") to tr("The magnifier opens a search field in place of the title and filters the list as you type. The arrow closes it."),
+        tr("Search") to tr("The magnifier opens a search field in place of the title and filters the list as you type. The .* button offers ready patterns: starts with, ends with, exact match or any word. The arrow closes it."),
         tr("Filter") to tr("Shows only the mods of one collection and chooses the order: load order, name or size. A dot on the button means a filter is on; the chips under the tabs take it off again."),
         tr("Sort") to tr("Orders the active mods using their own rules and the community rules."),
         tr("More") to tr("Opens the menu of actions below."),
@@ -49,7 +49,7 @@ internal fun helpReference(): List<HelpTopic> {
         tr("Notices at the top") to tr("Banners with one-tap buttons such as Enable, Update all, Fetch (records versions for update checks) and Save."),
         tr("Select several mods") to tr("Press and hold a mod, then tick more. The bar at the top enables, disables, moves, adds to a collection or deletes all the ticked mods."),
         tr("Drag handle") to tr("Drag the three lines on an enabled mod to move it. It works when the list is ordered by load order, with no search or filter."),
-        tr("Swipe a mod") to tr("Swipe a row sideways to switch that mod on or off."),
+        tr("Swipe a mod") to tr("Swipe a row sideways to show Disable (or Enable), then tap that button to switch the mod. A swipe alone never switches a mod."),
         lbl("Undo / Redo / Back to ModsConfig.xml") to tr("Undo and Redo step through your changes to the load order. Back to ModsConfig.xml returns to the list that is in the file."),
     )
     group(

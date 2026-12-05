@@ -29,6 +29,10 @@ import com.rimpydroid.manager.core.GameLocator
 import com.rimpydroid.manager.core.ChangeNote
 import com.rimpydroid.manager.core.ChangeNotes
 import com.rimpydroid.manager.core.HeldMod
+import com.rimpydroid.manager.core.DownloadList
+import com.rimpydroid.manager.core.HistoryPreview
+import com.rimpydroid.manager.core.HistoryPreviews
+import com.rimpydroid.manager.core.toStepNote
 import com.rimpydroid.manager.core.HeldStore
 import com.rimpydroid.manager.core.Http
 import com.rimpydroid.manager.core.HttpStatusException
@@ -42,8 +46,12 @@ import com.rimpydroid.manager.core.RecentSearches
 import com.rimpydroid.manager.core.RequiredBy
 import com.rimpydroid.manager.core.SaveGame
 import com.rimpydroid.manager.core.SizeChecks
+import com.rimpydroid.manager.core.ZipBatch
+import com.rimpydroid.manager.core.ZipBatchResult
 import com.rimpydroid.manager.core.ZipInstaller
 import com.rimpydroid.manager.core.ZipInstallResult
+import com.rimpydroid.manager.core.ZipOutcome
+import com.rimpydroid.manager.core.ZipSource
 import com.rimpydroid.manager.core.Issue
 import com.rimpydroid.manager.core.Library
 import com.rimpydroid.manager.core.ListCodec
@@ -58,6 +66,7 @@ import com.rimpydroid.manager.core.ModScanner
 import com.rimpydroid.manager.core.ModSource
 import com.rimpydroid.manager.core.ModelOps
 import com.rimpydroid.manager.core.ModsConfigXml
+import com.rimpydroid.manager.core.ModsZip
 import com.rimpydroid.manager.core.NameLookup
 import com.rimpydroid.manager.core.OfficialDlc
 import com.rimpydroid.manager.core.ProfileStore
@@ -73,6 +82,8 @@ import com.rimpydroid.manager.core.WorkshopItem
 import com.rimpydroid.manager.core.WorkshopUtil
 import com.rimpydroid.manager.core.Trash
 import com.rimpydroid.manager.core.TrashEntry
+import com.rimpydroid.manager.core.TrashMove
+import com.rimpydroid.manager.core.TrashRestore
 import com.rimpydroid.manager.core.ZipExport
 import com.rimpydroid.manager.service.DownloadQueue
 import com.rimpydroid.manager.service.DownloadTask
@@ -80,6 +91,7 @@ import com.rimpydroid.manager.service.FileJobInfo
 import com.rimpydroid.manager.service.FileJobResult
 import com.rimpydroid.manager.service.FileJobs
 import com.rimpydroid.manager.service.JobKind
+import com.rimpydroid.manager.service.isWell
 import com.rimpydroid.manager.service.message
 import com.rimpydroid.manager.service.QueueRequest
 import com.rimpydroid.manager.service.TaskStatus
@@ -106,6 +118,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -586,14 +601,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Puts the load order back as it was before the last change (several times in a row goes further back). */
     fun undo() {
-        val prev = history.undo(_library.value.active) ?: return
-        applyStep(prev, tr("Previous load order restored"))
+        val s = _library.value
+        // what the step changes is looked at before it is taken, so that the message can name the mod
+        val note = stepNote(s, history.peekUndo(s.active), tr("Undo"))
+        val prev = history.undo(s.active) ?: return
+        applyStep(prev, note ?: tr("Previous load order restored"))
+    }
+
+    /** The change from the enabled mods of [s] to [target], worked out (nothing is changed); the names are the mods' own. */
+    private fun describeStep(s: LibraryState, target: List<String>): HistoryPreview {
+        val byId = HashMap<String, ModEntry>()
+        for (m in s.mods) if (m.id.isNotEmpty()) byId.putIfAbsent(m.id, m)
+        return HistoryPreviews.describe(s.active, target) { id -> byId[id.trim().lowercase()]?.name ?: id }
+    }
+
+    /** The sentence that names the mod (or the mods) that a step of the history changes, e.g. "Undo: Map Preview enabled"; null when none can be named. */
+    private fun stepNote(s: LibraryState, target: List<String>?, action: String): String? =
+        target?.let { describeStep(s, it).toStepNote()?.text(action) }
+
+    private val _historyPreview = MutableStateFlow<HistoryPreviewState?>(null)
+
+    /** The preview of the next undo or redo while it is shown; null otherwise. */
+    val historyPreview: StateFlow<HistoryPreviewState?> = _historyPreview.asStateFlow()
+
+    /**
+     * Shows what the next [undo] or [redo] would change, without doing it: the load order and the history stay as they
+     * are (the history is only looked at, see [LoadOrderHistory.peekUndo]).
+     */
+    fun previewHistory(kind: HistoryKind) {
+        viewModelScope.launch {
+            val s = _library.value
+            val state = withContext(Dispatchers.Default) {
+                val target = (if (kind == HistoryKind.UNDO) history.peekUndo(s.active) else history.peekRedo(s.active)) ?: return@withContext null
+                HistoryPreviewState(kind, describeStep(s, target), history.undoCount, history.redoCount)
+            }
+            _historyPreview.value = state
+        }
+    }
+
+    fun closeHistoryPreview() {
+        _historyPreview.value = null
+    }
+
+    /** "Undo" / "Redo" in the preview: the step that was shown is done. */
+    fun applyHistoryPreview() {
+        val state = _historyPreview.value ?: return
+        _historyPreview.value = null
+        if (state.kind == HistoryKind.UNDO) undo() else redo()
     }
 
     /** Puts back what [undo] took away. */
     fun redo() {
-        val next = history.redo(_library.value.active) ?: return
-        applyStep(next, tr("Change redone"))
+        val s = _library.value
+        val note = stepNote(s, history.peekRedo(s.active), tr("Redo"))
+        val next = history.redo(s.active) ?: return
+        applyStep(next, note ?: tr("Change redone"))
     }
 
     private fun applyStep(list: List<String>, note: String) {
@@ -789,19 +851,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val gone = ArrayList<ModEntry>()
             val binned = ArrayList<TrashEntry>()
             var failed = 0
+            var leftovers = 0
             var skipped = 0
+            // why each mod that could not go to the recycle bin could not ("name": reason); the first one is told to the person
+            val problems = ArrayList<String>()
             withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis()
+                // what an earlier move that was cut short left in the bin takes room for nothing
+                if (trash != null) trash.sweepIncomplete(now)
                 for (m in wanted) {
                     if (m.dir.absolutePath in busy) {
                         skipped++
                     } else if (trash != null) {
-                        val entry = trash.moveIn(m.dir, m.name, m.workshopId, now)
-                        if (entry != null) {
-                            gone.add(m)
-                            binned.add(entry)
-                        } else {
-                            failed++
+                        when (val res = trash.moveInDetailed(m.dir, m.name, m.workshopId, now)) {
+                            is TrashMove.Moved -> {
+                                gone.add(m)
+                                binned.add(res.entry)
+                                if (res.leftover) {
+                                    leftovers++
+                                    AppLog.w("Trash", "Part of ${m.dir.path} could not be removed after it was copied to the recycle bin")
+                                }
+                            }
+                            is TrashMove.Failed -> {
+                                failed++
+                                problems.add("\"${m.name}\": ${res.message}")
+                                AppLog.w("Trash", "${m.dir.path} could not be moved to the recycle bin (${res.why}): ${res.message}")
+                            }
                         }
                     } else if (FileUtil.deleteRecursive(m.dir)) {
                         gone.add(m)
@@ -837,12 +912,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val parts = ArrayList<String>()
             if (binned.isNotEmpty()) {
                 parts.add(if (gone.size == 1) tr("Moved 1 mod to the recycle bin") else tr("Moved {0} mods to the recycle bin", gone.size))
-            } else {
+            } else if (gone.isNotEmpty() || trash == null) {
                 parts.add(if (gone.size == 1) tr("Deleted 1 mod") else tr("Deleted {0} mods", gone.size))
             }
-            if (failed > 0) parts.add(tr("{0} could not be deleted completely", failed))
+            if (failed > 0) {
+                // with the bin the message says what went wrong (the old "could not be deleted completely" said nothing)
+                parts.add(if (trash != null) tr("{0} could not be moved to the recycle bin", failed) else tr("{0} could not be deleted completely", failed))
+            }
+            if (leftovers > 0) parts.add(tr("{0} could not be removed completely from the Mods folder", leftovers))
             if (skipped > 0) parts.add(tr("{0} skipped (being downloaded)", skipped))
-            val text = parts.joinToString(", ")
+            var text = parts.joinToString(", ")
+            if (problems.isNotEmpty()) text += ". " + problems.first()
             if (binned.isNotEmpty()) {
                 val activeAfter = _library.value.active
                 say(UiMessage(text, tr("Undo")) { restoreDeleted(binned, activeBefore, activeAfter) })
@@ -859,12 +939,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val trash = trashOrNull()
         if (modsDir == null || trash == null) return
         viewModelScope.launch {
-            val dirs = withContext(Dispatchers.IO) { entries.mapNotNull { trash.restore(it, modsDir) } }
+            val problems = ArrayList<String>()
+            val dirs = withContext(Dispatchers.IO) { restoreEntries(trash, entries, modsDir, problems) }
             val loaded = mergeRestoredNow(dirs)
             if (_library.value.active == activeAfter) setActive(activeBefore)
-            say(if (loaded.size == 1) tr("1 mod restored.") else tr("{0} mods restored.", loaded.size))
+            var text = if (loaded.size == 1) tr("1 mod restored.") else tr("{0} mods restored.", loaded.size)
+            if (problems.isNotEmpty()) text += " " + tr("{0} could not be restored.", problems.size) + " " + problems.first()
+            say(text)
             if (_page.value is Page.Storage) refreshStorage()
         }
+    }
+
+    /** Brings [entries] out of the bin into [modsDir]. The folders that came back are returned; why the others did not is added to [problems] ("name": reason). */
+    private fun restoreEntries(trash: Trash, entries: List<TrashEntry>, modsDir: File, problems: MutableList<String>): List<File> {
+        val dirs = ArrayList<File>()
+        for (e in entries) {
+            when (val res = trash.restoreDetailed(e, modsDir)) {
+                is TrashRestore.Restored -> {
+                    dirs.add(res.folder)
+                    if (res.leftover) AppLog.w("Trash", "Part of ${e.dir.path} could not be deleted after the mod was restored")
+                }
+                is TrashRestore.Failed -> {
+                    problems.add("\"${e.name}\": ${res.message}")
+                    AppLog.w("Trash", "${e.dir.path} could not be restored (${res.why}): ${res.message}")
+                }
+            }
+        }
+        return dirs
     }
 
     /** Takes every enabled mod that does not fit the game version out of the load order. The files stay; Undo is offered. */
@@ -1018,7 +1119,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             say(tr("Choose the RimWorld folder first (Settings)."))
             return
         }
-        val plans = ModelOps.updatePlans(s.mods, s.updates, dir, includeUntracked, s.held.keys)
+        val plans = ModelOps.updatePlans(s.mods, s.updates, dir, includeUntracked, s.held.keys, _config.value.workshopFolders)
         if (plans.isEmpty()) {
             say(if (s.updateSummary.held > 0) tr("Nothing to update: the updates that are left are held back.") else tr("Nothing to update."))
             return
@@ -1178,7 +1279,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             return
         }
-        val plans = ModelOps.plans(items, _library.value.mods, dir)
+        val plans = ModelOps.plans(items, _library.value.mods, dir, _config.value.workshopFolders)
         if (plans.isEmpty()) {
             say(tr("Nothing can be downloaded from that."))
             return
@@ -1186,7 +1287,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         enqueuePlans(plans)
     }
 
-    private fun fetchAndEnqueue(ids: List<Long>) {
+    private fun fetchAndEnqueue(ids: List<Long>, onLookupFailed: (() -> Unit)? = null) {
         viewModelScope.launch {
             try {
                 // collections among the ids become the mods they list
@@ -1204,8 +1305,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 AppLog.w("Download", "Lookup failed", e)
                 say(tr("Could not reach Steam: {0}", describe(e)))
+                onLookupFailed?.invoke()
             }
         }
+    }
+
+    private val _workshopQueue = MutableStateFlow<List<Long>>(emptyList())
+
+    /**
+     * The Workshop mods marked with the "+" in the Steam browser, in the order they were marked (see [DownloadList]). They
+     * are downloaded together by [downloadWorkshopQueue]. It is kept while the browser is closed and opened again, and is
+     * gone when the app is closed: it is a shopping list for this visit, not something to keep.
+     */
+    val workshopQueue: StateFlow<List<Long>> = _workshopQueue.asStateFlow()
+
+    /** The "+" of the mod [id] was switched on or off. A full list says so and does not take another mod. */
+    fun queueWorkshop(id: Long, on: Boolean) {
+        var refused = false
+        _workshopQueue.update { list ->
+            refused = false
+            if (on) {
+                val next = DownloadList.add(list, id)
+                if (next === list && DownloadList.valid(id) && id !in list) refused = true
+                next
+            } else {
+                DownloadList.remove(list, id)
+            }
+        }
+        if (refused) say(tr("The download list is full ({0} mods). Download these first.", DownloadList.MAX))
+    }
+
+    /** Takes every mod off the download list. */
+    fun clearWorkshopQueue() {
+        _workshopQueue.value = emptyList()
+    }
+
+    /**
+     * Download in the Steam browser: the mods of the download list, and [open], the mod whose page is open (null when none is).
+     * The list is emptied at once, so that a second tap cannot download the same mods again; when Steam cannot be reached the
+     * mods are put back, so nothing the person marked is lost.
+     */
+    fun downloadWorkshopQueue(open: Long?) {
+        val marked = _workshopQueue.value
+        val ids = DownloadList.toDownload(marked, open)
+        if (ids.isEmpty()) return
+        _workshopQueue.value = emptyList()
+        // only what the person marked comes back: the mod of the open page is one tap away anyway
+        fetchAndEnqueue(ids) { _workshopQueue.update { DownloadList.restore(it, marked) } }
     }
 
     /** Downloads Workshop items by id (missing dependencies, missing mods of a list). */
@@ -1826,11 +1972,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val trash = trashOrNull()
         if (modsDir == null || trash == null || entries.isEmpty()) return
         viewModelScope.launch {
-            val dirs = withContext(Dispatchers.IO) { entries.mapNotNull { trash.restore(it, modsDir) } }
+            val problems = ArrayList<String>()
+            val dirs = withContext(Dispatchers.IO) { restoreEntries(trash, entries, modsDir, problems) }
             val loaded = mergeRestoredNow(dirs)
-            val failed = entries.size - dirs.size
             val text = if (loaded.size == 1) tr("1 mod restored.") else tr("{0} mods restored.", loaded.size)
-            say(if (failed > 0) text + " " + tr("{0} could not be restored.", failed) else text)
+            say(if (problems.isNotEmpty()) text + " " + tr("{0} could not be restored.", problems.size) + " " + problems.first() else text)
             refreshStorage()
         }
     }
@@ -1884,6 +2030,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 synchronized(FileJobs.diskLock) {
                     if (dir != null && dir.isDirectory) CollectionFolders.sweepAll(dir)
+                    trashOrNull()?.sweepIncomplete(System.currentTimeMillis())
                     if (mods != null && mods.isDirectory) {
                         CollectionFolders.sweepLeftovers(mods)
                         ZipInstaller.sweepLeftovers(mods)
@@ -1928,8 +2075,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun onJobResult(r: FileJobResult) {
         folderTick.update { it + 1 }
         val install = r.install
+        val batch = r.batch
+        if (r.kind == JobKind.INSTALL && batch != null) {
+            // a batch is reported even when it was cancelled: the ZIP files before the cancel stay installed
+            handleBatchInstalled(r, batch)
+            return
+        }
         if (r.kind == JobKind.INSTALL && install != null && !r.cancelled && r.error == null) {
             handleInstalled(r, install)
+            return
+        }
+        if (r.kind == JobKind.EXPORT && r.collectionId == ModsZip.JOB_ID && r.zip != null && !r.cancelled && r.error == null) {
+            // a ZIP of the Mods tab: its own window ("ZIP ready", with Share) tells the person, so no second message
+            if (_page.value is Page.Storage) refreshStorage()
             return
         }
         val dirs = r.restore?.restoredDirs.orEmpty()
@@ -2012,6 +2170,108 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 FileJobResult(JobKind.EXPORT, id, rec.title, zip = zip, notIncluded = rec.members.size - mods.size)
             }
         }
+    }
+
+    // ---- a ZIP of mods, made in the Mods tab ---------------------------------------------------------
+
+    private val _zipAsk = MutableStateFlow<ZipAsk?>(null)
+
+    /** Set while the person is asked which mods go into a ZIP and what it is called. */
+    val zipAsk: StateFlow<ZipAsk?> = _zipAsk.asStateFlow()
+
+    private val _zipReady = MutableStateFlow<ZipReady?>(null)
+
+    /**
+     * The last ZIP made from the Mods tab, until the person closes the window about it. It is kept here (not sent as an
+     * event) so that a ZIP that finishes while the app is in the background is still offered when the person comes back.
+     */
+    val zipReady: StateFlow<ZipReady?> = _zipReady.asStateFlow()
+
+    /** The mods of the library that [scope] stands for, minus those that cannot go into a ZIP. */
+    private fun modsForZip(scope: ZipScope): ModsZip.Pick {
+        val rows = _library.value.rows
+        val chosen = when (scope) {
+            ZipScope.TICKED -> selectedRows()
+            ZipScope.ENABLED -> rows.active
+            ZipScope.ALL -> rows.active + rows.inactive
+        }
+        return ModsZip.pick(chosen.mapNotNull { it.mod })
+    }
+
+    /** "Make ZIP": asks which mods and what name. [preferred] is the choice that is on when the window opens. */
+    fun askZip(preferred: ZipScope) {
+        if (!_hasStorageAccess.value || _config.value.dataDirFile == null) {
+            say(tr("Allow access to all files first (Settings)."))
+            return
+        }
+        if (FileJobs.isBusy(JobKind.EXPORT, ModsZip.JOB_ID)) {
+            say(tr("A ZIP of mods is being made already."))
+            return
+        }
+        val counts = ZipScope.values().associateWith { modsForZip(it).mods.size }
+        val scope = if ((counts[preferred] ?: 0) > 0) preferred else ZipScope.values().firstOrNull { (counts[it] ?: 0) > 0 }
+        if (scope == null) {
+            say(tr("There are no mods to put in a ZIP. Core and the DLC are not included."))
+            return
+        }
+        val stamp = SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(Date())
+        _zipAsk.value = ZipAsk(scope, counts, stamp)
+    }
+
+    fun cancelZipAsk() {
+        _zipAsk.value = null
+    }
+
+    /**
+     * Makes the ZIP of the mods of [scope] in RimpyDroid/Exports (a job like the others: one at a time, with progress
+     * and a notification). The mods are read where they are; nothing in the Mods folder or in the load order changes.
+     * [typedName] is what the person typed, empty for the suggested name.
+     */
+    fun confirmZip(scope: ZipScope, typedName: String) {
+        val ask = _zipAsk.value ?: return
+        _zipAsk.value = null
+        val root = _config.value.dataDirFile
+        if (root == null || !_hasStorageAccess.value) {
+            say(tr("Allow access to all files first (Settings)."))
+            return
+        }
+        if (FileJobs.isBusy(JobKind.EXPORT, ModsZip.JOB_ID)) {
+            say(tr("A ZIP of mods is being made already."))
+            return
+        }
+        val pick = modsForZip(scope)
+        if (pick.mods.isEmpty()) {
+            say(tr("There are no mods to put in a ZIP. Core and the DLC are not included."))
+            return
+        }
+        val name = ModsZip.baseName(typedName, ModsZip.defaultName(pick.mods.size, ask.stamp))
+        val out = StorageLayout.exportsDir(root)
+        val notes = ArrayList<String>()
+        // Core and the DLC are always among "all" and "enabled", so only a hand-made choice is told about them
+        if (scope == ZipScope.TICKED && pick.officialSkipped > 0) notes.add(tr("Core and the DLC are not in it: every RimWorld has them."))
+        if (pick.missingSkipped > 0) notes.add(tr("{0} mods are not in it: their folder is gone.", pick.missingSkipped))
+        if (pick.sameNameSkipped > 0) notes.add(tr("{0} mods are not in it: another mod has a folder of the same name.", pick.sameNameSkipped))
+        if (scope == ZipScope.TICKED) clearSelection()
+        val dirs = pick.dirs
+        FileJobs.submit(JobKind.EXPORT, ModsZip.JOB_ID, name) { _, control ->
+            val zip = ZipExport.export(dirs, out, name, control)
+            _zipReady.value = ZipReady(name, zip.files, zip.bytes, zip.mods, notes)
+            FileJobResult(JobKind.EXPORT, ModsZip.JOB_ID, name, zip = zip)
+        }
+    }
+
+    fun dismissZipReady() {
+        _zipReady.value = null
+    }
+
+    /** The share sheet could not be opened (no app takes a ZIP, or the file is gone). */
+    fun zipShareFailed() {
+        say(tr("The ZIP could not be shared. It is in RimpyDroid/Exports."))
+    }
+
+    /** RimDroid is installed (the button was shown) but would not open. */
+    fun rimDroidOpenFailed() {
+        say(tr("RimDroid could not be opened."))
     }
 
     /** Keeps [collectionFolders] (what the cards say about the folders) up to date with the disk. */
@@ -2604,18 +2864,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True while the sheet with the collection filter and "Order by" is open. */
     val modFilterSheet: StateFlow<Boolean> = _modFilterSheet.asStateFlow()
 
+    private val _modRegex = MutableStateFlow(false)
+
+    /**
+     * True while the search field takes its text as a regular expression (see [com.rimpydroid.manager.core.ModSearch]). The normal
+     * search is the default. Turning this on or off keeps the text that was typed: only the way it is read changes.
+     */
+    val modRegex: StateFlow<Boolean> = _modRegex.asStateFlow()
+
     fun setModQuery(text: String) {
         _modQuery.value = text
+    }
+
+    fun setModRegex(on: Boolean) {
+        _modRegex.value = on
     }
 
     fun openModSearch() {
         _modSearchOpen.value = true
     }
 
-    /** Closes the search field and forgets what was typed in it. */
+    /** Closes the search field and forgets what was typed in it, and goes back to the normal search. */
     fun closeModSearch() {
         _modSearchOpen.value = false
         _modQuery.value = ""
+        _modRegex.value = false
     }
 
     fun setModCollectionFilter(id: Long) {
@@ -2867,53 +3140,161 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- mods from a ZIP file ------------------------------------------------------------------------------------
 
+    private val _zipInstallAsk = MutableStateFlow<ZipInstallAsk?>(null)
+
+    /** Several ZIP files were picked and wait for a yes. */
+    val zipInstallAsk: StateFlow<ZipInstallAsk?> = _zipInstallAsk.asStateFlow()
+
+    private val _zipReport = MutableStateFlow<ZipReport?>(null)
+
+    /** What a batch of ZIP files came to, until the person closes it. */
+    val zipReport: StateFlow<ZipReport?> = _zipReport.asStateFlow()
+
     /**
-     * Puts the mods of a ZIP file (a friend's, or one from GitHub) into the Mods folder, as a job in the queue of the
-     * file jobs. A mod that is installed already (same package id) is replaced by the one of the ZIP.
+     * What ZIP installs put in the Mods folder (package id -> folder) that the library may not have read yet. A job that
+     * starts right after another would not know these mods, and would put a second copy next to the first.
      */
+    private val recentZipInstalls = java.util.concurrent.ConcurrentHashMap<String, File>()
+
+    /** Persistable access that this app took to picked ZIP files, so that it can give it back. */
+    private val zipGrants = java.util.concurrent.ConcurrentHashMap.newKeySet<Uri>()
+
+    /**
+     * The file picker returned [picks]: one ZIP is installed at once (as it always was), several are confirmed first.
+     * The same file picked twice counts once.
+     */
+    fun pickedZips(picks: List<ZipPick>) {
+        val unique = picks.distinctBy { it.uri.toString() }
+        if (unique.isEmpty()) return
+        keepZipAccess(unique)
+        if (unique.size == 1) installZips(unique) else _zipInstallAsk.value = ZipInstallAsk(unique)
+    }
+
+    /** "Install" in the question that is asked for several ZIP files. */
+    fun confirmInstallZips() {
+        val ask = _zipInstallAsk.value ?: return
+        _zipInstallAsk.value = null
+        installZips(ask.picks)
+    }
+
+    fun cancelInstallZips() {
+        val ask = _zipInstallAsk.value ?: return
+        _zipInstallAsk.value = null
+        releaseZipAccess(ask.picks)
+    }
+
+    fun dismissZipReport() {
+        _zipReport.value = null
+    }
+
+    /** "Enable" in the report: the new mods of the batch that are not enabled yet are enabled. */
+    fun enableZipReportMods() {
+        val report = _zipReport.value ?: return
+        _zipReport.value = null
+        if (report.enableIds.isNotEmpty()) enableMods(report.enableIds)
+    }
+
+    /**
+     * Asks Android to keep the access to the picked files until the job is done: the files are read later, when it is their turn
+     * in the queue, and a temporary access can end with the screen that received it. Some providers (a mail attachment) do not
+     * allow it; the temporary access is then all there is, and enough while the app runs.
+     */
+    private fun keepZipAccess(picks: List<ZipPick>) {
+        val resolver = getApplication<Application>().contentResolver
+        val held = try {
+            resolver.persistedUriPermissions.map { it.uri }.toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+        for (p in picks) {
+            if (p.uri.scheme != "content" || p.uri in held) continue
+            try {
+                resolver.takePersistableUriPermission(p.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                zipGrants.add(p.uri)
+            } catch (e: Exception) {
+                // a temporary access only
+            }
+        }
+    }
+
+    /** Gives back the access that [keepZipAccess] took (only that: access that was there before is left alone). */
+    private fun releaseZipAccess(picks: List<ZipPick>) {
+        val resolver = getApplication<Application>().contentResolver
+        for (p in picks) {
+            if (!zipGrants.remove(p.uri)) continue
+            try {
+                resolver.releasePersistableUriPermission(p.uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: Exception) {
+                // already gone
+            }
+        }
+    }
+
+    /** One ZIP that was opened with or shared to the app. */
     fun installZip(uri: Uri, displayName: String) {
+        installZips(listOf(ZipPick(uri, displayName.ifBlank { "mods.zip" })))
+    }
+
+    /**
+     * Puts the mods of ZIP files (a friend's, or one from GitHub) into the Mods folder, as ONE job in the queue of the file
+     * jobs, in the order they were picked ([ZipBatch]). A mod that is installed already (same package id) is replaced by the
+     * one of the ZIP. A ZIP that cannot be installed does not stop the others.
+     */
+    fun installZips(picks: List<ZipPick>) {
+        val unique = picks.distinctBy { it.uri.toString() }
         val modsDir = _config.value.modsDirFile
         if (modsDir == null) {
             say(tr("Choose the RimWorld folder first (Settings)."))
+            releaseZipAccess(unique)
             return
         }
         if (!_hasStorageAccess.value) {
             say(tr("Allow access to all files first (Settings)."))
+            releaseZipAccess(unique)
             return
         }
-        val name = displayName.ifBlank { "mods.zip" }
-        FileJobs.submit(JobKind.INSTALL, 0L, name) { _, control ->
-            val staging = File(modsDir, ZipInstaller.INCOMING_DIR)
+        if (unique.isEmpty()) return
+        val resolver = getApplication<Application>().contentResolver
+        val title = if (unique.size == 1) unique[0].name.ifBlank { "mods.zip" } else tr("{0} ZIP files", unique.size)
+        FileJobs.submit(JobKind.INSTALL, 0L, title) { _, control ->
             try {
-                staging.mkdirs()
-                val safe = FileUtil.safeFileName(name)
-                val copy = File(staging, if (safe.lowercase().endsWith(".zip")) safe else "$safe.zip")
-                val read = getApplication<Application>().contentResolver.openInputStream(uri)?.use { ins ->
-                    copy.outputStream().use { out ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            control.check()
-                            val n = ins.read(buffer)
-                            if (n < 0) break
-                            out.write(buffer, 0, n)
-                        }
-                    }
-                    true
-                } ?: false
-                if (!read) {
-                    FileJobResult(JobKind.INSTALL, 0L, name, error = tr("That file could not be read."))
+                val sources = unique.map { p ->
+                    ZipSource(p.uri.toString(), p.name.ifBlank { "mods.zip" }) { resolver.openInputStream(p.uri) }
+                }
+                // the mods the library knows, and the ones that an install a moment ago put there
+                val known = LinkedHashMap<String, File>()
+                for (m in _library.value.mods) if (!m.isOfficial && m.id.isNotEmpty()) known.putIfAbsent(m.id, m.dir)
+                ZipBatch.addRecent(known, recentZipInstalls)
+                val res = ZipBatch.run(sources, modsDir, known, control)
+                for (m in res.installedMods) if (m.packageId.isNotEmpty()) recentZipInstalls[m.packageId] = m.folder
+                for (e in res.entries) e.cause?.let { AppLog.w("ZipInstall", "\"${e.name}\" could not be installed", it) }
+                if (unique.size == 1) {
+                    // one ZIP is told the way it always was
+                    val e = res.entries[0]
+                    FileJobResult(
+                        JobKind.INSTALL, 0L, title,
+                        install = e.install,
+                        cancelled = e.outcome == ZipOutcome.CANCELLED || e.outcome == ZipOutcome.NOT_STARTED,
+                        error = e.error,
+                    )
                 } else {
-                    val installed = LinkedHashMap<String, File>()
-                    for (m in _library.value.mods) if (!m.isOfficial && m.id.isNotEmpty()) installed.putIfAbsent(m.id, m.dir)
-                    try {
-                        FileJobResult(JobKind.INSTALL, 0L, name, install = ZipInstaller.install(copy, modsDir, installed, control))
-                    } catch (e: java.util.zip.ZipException) {
-                        FileJobResult(JobKind.INSTALL, 0L, name, error = tr("That is not a valid ZIP file."))
-                    }
+                    FileJobResult(JobKind.INSTALL, 0L, title, batch = res, cancelled = res.cancelled)
                 }
             } finally {
-                FileUtil.deleteRecursive(staging)
+                releaseZipAccess(unique)
             }
+        }
+    }
+
+    /** Several ZIP files were installed: the new mods are read into the library, and the report says what became of each ZIP. */
+    private fun handleBatchInstalled(r: FileJobResult, res: ZipBatchResult) {
+        viewModelScope.launch {
+            val entries = mergeRestoredNow(res.installedMods.map { it.folder })
+            val active = _library.value.active.toSet()
+            val ids = entries.map { it.id }.filter { it.isNotEmpty() && it !in active }.distinct()
+            val rows = res.entries.map { ZipReportRow(it.message(), it.isWell) }
+            _zipReport.value = ZipReport(r.title, res.summary(), rows, ids)
+            if (_page.value is Page.Storage) refreshStorage()
         }
     }
 

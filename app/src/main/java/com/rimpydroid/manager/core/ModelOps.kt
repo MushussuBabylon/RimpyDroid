@@ -206,12 +206,20 @@ object ModelOps {
     // ---- downloads -----------------------------------------------------------------------------
 
     /**
-     * Where an item goes: into the folder of the installed copy (update / repair) or into a new
-     * folder named after the Workshop id, like Steam does.
+     * Where an item goes: into the folder of the installed copy (update / repair), into the folder that an interrupted
+     * first download of it left, or into a new folder named by [style] ("Title", "Title_123" or "123", see [WorkshopFolders]).
+     * Folders that exist are never renamed. [folderNames] is the listing of [modsDir]; it is read only when a new folder
+     * is needed, and plans for many items share one reading.
      */
-    fun plan(item: WorkshopItem, mods: List<ModEntry>, modsDir: File): DownloadPlan {
+    fun plan(
+        item: WorkshopItem,
+        mods: List<ModEntry>,
+        modsDir: File,
+        style: WorkshopFolders.FolderStyle = WorkshopFolders.FolderStyle.DEFAULT,
+        folderNames: Lazy<List<String>> = lazy { WorkshopFolders.listNames(modsDir) },
+    ): DownloadPlan {
         val existing = mods.firstOrNull { !it.isOfficial && it.workshopId == item.id }
-        val dir = existing?.dir ?: File(modsDir, item.id.toString())
+        val dir = existing?.dir ?: WorkshopFolders.choose(modsDir, item.title, item.id, style, folderNames.value)
         return DownloadPlan(
             workshopId = item.id,
             title = item.title.ifBlank { Msg.t("Workshop item {0}", item.id) },
@@ -224,12 +232,23 @@ object ModelOps {
         )
     }
 
-    fun plans(items: List<WorkshopItem>, mods: List<ModEntry>, modsDir: File): List<DownloadPlan> {
+    fun plans(
+        items: List<WorkshopItem>,
+        mods: List<ModEntry>,
+        modsDir: File,
+        style: WorkshopFolders.FolderStyle = WorkshopFolders.FolderStyle.DEFAULT,
+    ): List<DownloadPlan> {
         val seen = HashSet<Long>()
         val out = ArrayList<DownloadPlan>()
+        val names = lazy { WorkshopFolders.listNames(modsDir) }
+        // two new items of one batch must not take the same folder: the names the batch has chosen are counted as taken
+        val chosen = ArrayList<String>()
         for (item in items) {
             if (!item.isAvailable || item.isCollection) continue
-            if (seen.add(item.id)) out.add(plan(item, mods, modsDir))
+            if (!seen.add(item.id)) continue
+            val p = plan(item, mods, modsDir, style, lazy { names.value + chosen })
+            if (!p.isUpdate) chosen.add(p.installDir.name)
+            out.add(p)
         }
         return out
     }
@@ -241,6 +260,7 @@ object ModelOps {
         modsDir: File,
         includeUntracked: Boolean,
         held: Set<Long> = emptySet(),
+        style: WorkshopFolders.FolderStyle = WorkshopFolders.FolderStyle.DEFAULT,
     ): List<DownloadPlan> {
         val items = ArrayList<WorkshopItem>()
         for (m in mods) {
@@ -252,7 +272,7 @@ object ModelOps {
             val item = info.item
             if (wanted && item != null) items.add(item)
         }
-        return plans(items, mods, modsDir)
+        return plans(items, mods, modsDir, style)
     }
 
     fun summarize(updates: Map<String, UpdateInfo>, held: Set<Long> = emptySet()): UpdateSummary {

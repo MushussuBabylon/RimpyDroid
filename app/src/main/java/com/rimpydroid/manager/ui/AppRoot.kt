@@ -30,6 +30,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -72,10 +74,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rimpydroid.manager.core.FileUtil
+import com.rimpydroid.manager.core.ModSearch
 import com.rimpydroid.manager.core.ModSort
 import com.rimpydroid.manager.core.StorageLayout
 import com.rimpydroid.manager.service.DownloadTask
@@ -372,6 +377,14 @@ private fun MainTopBar(vm: AppViewModel, tab: Int) {
                                 },
                             )
                             DropdownMenuItem(
+                                text = { Text(tr("Make a ZIP of mods…")) },
+                                onClick = {
+                                    menu = false
+                                    // the ticked mods when there are some, else the enabled ones (the window lets the person change it)
+                                    vm.askZip(ZipScope.TICKED)
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text(tr("Check a save file…")) },
                                 onClick = {
                                     menu = false
@@ -424,6 +437,10 @@ private fun MainTopBar(vm: AppViewModel, tab: Int) {
 @Composable
 private fun ModsSearchBar(vm: AppViewModel) {
     val query by vm.modQuery.collectAsState()
+    val regex by vm.modRegex.collectAsState()
+    // a pattern that cannot be used turns the field to its error look; the words that say why are under the tabs (ModsScreen)
+    val preset = vm.config.collectAsState().value.regexPreset
+    val problem = remember(query, regex, preset) { ModSearch.compile(query, regex, preset).problem }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     // the keyboard opens with the field; coming back to a search that already has text does not open it again
@@ -437,7 +454,14 @@ private fun ModsSearchBar(vm: AppViewModel) {
                 value = query,
                 onValueChange = { vm.setModQuery(it) },
                 singleLine = true,
-                placeholder = { Text(tr("Search name, author or package id"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                isError = problem != null,
+                placeholder = {
+                    Text(
+                        if (regex) tr(preset.placeholder) else tr("Search name, author or package id"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -450,6 +474,22 @@ private fun ModsSearchBar(vm: AppViewModel) {
             )
         },
         actions = {
+            // normal search is the default; this turns the text into a regular expression and back, and keeps the text
+            IconToggleButton(
+                checked = regex,
+                onCheckedChange = { vm.setModRegex(it) },
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
+            ) {
+                Text(
+                    ".*",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { contentDescription = tr("Regular expression search") },
+                )
+            }
             if (query.isNotEmpty()) {
                 IconButton(onClick = { vm.setModQuery("") }) { Icon(Icons.Default.Close, contentDescription = tr("Clear search")) }
             }

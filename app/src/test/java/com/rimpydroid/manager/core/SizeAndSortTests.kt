@@ -103,6 +103,12 @@ class SizeAndSortTests {
     }
 
     @Test
+    fun theModsTabHasThreeOrdersAndTheLoadOrderIsTheFirst() {
+        assertEquals(listOf("Load order", "Name", "Size"), ModSort.values().map { it.label })
+        assertEquals(ModSort.ORDER, ModSort.values().first())
+    }
+
+    @Test
     fun recentSearchesKeepTheNewestFirstWithoutDuplicates() {
         var list = emptyList<String>()
         list = RecentSearches.add(list, "  vanilla   expanded ")
