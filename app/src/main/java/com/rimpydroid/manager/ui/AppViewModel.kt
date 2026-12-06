@@ -422,18 +422,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return null
     }
 
+    private var exportsIndexed = false
+
     /**
      * In the RimpyDroid folder an empty ".nomedia" file keeps the previews of the mods out of the phone's gallery. It is
-     * made here as well, for a folder that was made before the app did that. Call from a background thread.
+     * made here as well, for a folder that was made before the app did that. The ZIP files that are already in Exports are
+     * also shown to the media index of the phone once (see [indexZips]), for the ones that were made before the app did that
+     * itself. Call from a background thread.
      */
     private fun keepOutOfGallery(cfg: AppConfig) {
         val root = cfg.rimpyRoot ?: return
-        if (!StorageLayout.ensureNoMedia(root)) return
+        if (StorageLayout.ensureNoMedia(root)) {
+            try {
+                // has the gallery look at the folder again, so that previews it already knows disappear
+                MediaScannerConnection.scanFile(getApplication<Application>(), arrayOf(File(root, StorageLayout.NOMEDIA).absolutePath), null, null)
+            } catch (e: Exception) {
+                AppLog.w("Library", "The gallery could not be told about the .nomedia file", e)
+            }
+        }
+        if (!exportsIndexed) {
+            exportsIndexed = true
+            indexZips(StorageLayout.exportsDir(root).listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }?.toList().orEmpty())
+        }
+    }
+
+    /**
+     * Tells the media index of the phone about the ZIP files [files] (just made, or already there). The file pickers of the
+     * phone, and so the one of RimDroid, list a file only when the index knows it; a file that was only written into a
+     * folder is not always in it, and may not be for a long time. Can be called from any thread.
+     */
+    private fun indexZips(files: List<File>) {
+        val paths = files.filter { it.isFile }.map { it.absolutePath }
+        if (paths.isEmpty()) return
         try {
-            // has the gallery look at the folder again, so that previews it already knows disappear
-            MediaScannerConnection.scanFile(getApplication<Application>(), arrayOf(File(root, StorageLayout.NOMEDIA).absolutePath), null, null)
+            MediaScannerConnection.scanFile(getApplication<Application>(), paths.toTypedArray(), Array(paths.size) { "application/zip" }, null)
         } catch (e: Exception) {
-            AppLog.w("Library", "The gallery could not be told about the .nomedia file", e)
+            AppLog.w("Library", "The media index could not be told about the ZIP files", e)
         }
     }
 
@@ -2167,6 +2191,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 FileJobResult(JobKind.EXPORT, id, rec.title, error = tr("None of its mods is installed yet."))
             } else {
                 val zip = ZipExport.export(mods, out, rec.title, control.stage(0.5f, 1f))
+                indexZips(zip.files)
                 FileJobResult(JobKind.EXPORT, id, rec.title, zip = zip, notIncluded = rec.members.size - mods.size)
             }
         }
@@ -2255,6 +2280,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val dirs = pick.dirs
         FileJobs.submit(JobKind.EXPORT, ModsZip.JOB_ID, name) { _, control ->
             val zip = ZipExport.export(dirs, out, name, control)
+            indexZips(zip.files)
             _zipReady.value = ZipReady(name, zip.files, zip.bytes, zip.mods, notes)
             FileJobResult(JobKind.EXPORT, ModsZip.JOB_ID, name, zip = zip)
         }
