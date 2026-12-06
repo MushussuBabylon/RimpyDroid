@@ -21,6 +21,7 @@ object ModSizes {
     /**
      * [rows] in the order [sort] asks for. [ModSort.ORDER] leaves them as they are. Rows without a known size come last
      * when sorting by size; equal sizes keep the order of [rows].
+     * Only the display order is made: the rows (and so the load order they stand for) are not changed.
      */
     fun sortRows(rows: List<ModRow>, sizes: Map<String, Long>, sort: ModSort): List<ModRow> = when (sort) {
         ModSort.ORDER -> rows

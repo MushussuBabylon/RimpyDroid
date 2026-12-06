@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.rimpydroid.manager.core.ChangeNote
@@ -59,6 +60,7 @@ import com.rimpydroid.manager.core.ModRow
 import com.rimpydroid.manager.core.ModelOps
 import com.rimpydroid.manager.core.RequiredBy
 import com.rimpydroid.manager.core.Severity
+import com.rimpydroid.manager.core.SupportedVersions
 import com.rimpydroid.manager.core.UpdateState
 import com.rimpydroid.manager.core.WorkshopUtil
 import kotlinx.coroutines.Dispatchers
@@ -306,7 +308,9 @@ private fun ModDetailsBody(vm: AppViewModel, mod: ModEntry, lib: LibraryState, m
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             InfoRow(tr("Package id"), mod.meta.packageId.ifBlank { "none" })
             if (mod.meta.modVersion.isNotBlank()) InfoRow(tr("Mod version"), mod.meta.modVersion)
-            if (mod.meta.supportedVersions.isNotEmpty()) InfoRow(tr("Supports"), mod.meta.supportedVersions.joinToString(", "))
+            SupportedVersions.list(mod.meta.supportedVersions, lib.game, limit = Int.MAX_VALUE).takeIf { !it.isEmpty }?.let {
+                InfoRow(tr("Supports"), supportedVersionsText("{0}", it))
+            }
             mod.workshopId?.let { InfoRow(tr("Workshop id"), it.toString()) }
             mod.installedManifest?.let { InfoRow(tr("Installed build"), it) }
             InfoRow(tr("Folder"), mod.dir.absolutePath)
@@ -414,7 +418,10 @@ private fun ModDetailsBody(vm: AppViewModel, mod: ModEntry, lib: LibraryState, m
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+private fun InfoRow(label: String, value: String) = InfoRow(label, AnnotatedString(value))
+
+@Composable
+private fun InfoRow(label: String, value: AnnotatedString) {
     Row(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))

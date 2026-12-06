@@ -57,6 +57,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,10 +72,14 @@ import com.rimpydroid.manager.core.CollectionRecord
 import com.rimpydroid.manager.core.FileUtil
 import com.rimpydroid.manager.core.GameVersion
 import com.rimpydroid.manager.core.ModRow
+import com.rimpydroid.manager.core.ModSearch
 import com.rimpydroid.manager.core.ModSizes
 import com.rimpydroid.manager.core.ModSort
+import com.rimpydroid.manager.core.RegexPreset
 import com.rimpydroid.manager.core.ModelOps
+import com.rimpydroid.manager.core.ModsZip
 import com.rimpydroid.manager.core.Severity
+import com.rimpydroid.manager.core.SupportedVersions
 import com.rimpydroid.manager.core.UpdateState
 import com.rimpydroid.manager.service.JobKind
 
@@ -89,6 +99,7 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
     var hideUntracked by rememberSaveable { mutableStateOf(false) }
     // the search text and the filter are kept by the ViewModel: the buttons that open them are in the top bar of the app
     val query by vm.modQuery.collectAsState()
+    val regex by vm.modRegex.collectAsState()
     val searchOpen by vm.modSearchOpen.collectAsState()
     val collectionFilter by vm.modCollectionFilter.collectAsState()
     val filterSheet by vm.modFilterSheet.collectAsState()
@@ -156,6 +167,8 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
                 }
             }
             FileJobsBar(vm, kind = JobKind.INSTALL)
+            // the ZIP that is being made from this tab (progress and Cancel); the ZIPs of collections show on their own pages
+            FileJobsBar(vm, collectionId = ModsZip.JOB_ID, kind = JobKind.EXPORT)
             val newCount = remember(lib.rows, newMods) {
                 lib.rows.inactive.count { r ->
                     val w = r.mod?.workshopId
@@ -224,8 +237,14 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
                 onClearSort = { vm.setModSort(ModSort.ORDER) },
             )
 
-            val rows = remember(lib.rows, section, query, activeFilter, collections, sort, sizes) {
-                val base = ModelOps.filter(if (section == 0) lib.rows.active else lib.rows.inactive, query)
+            // the search is made once for a text and a mode (the last few are kept), then used for every row; a pattern that
+            // cannot be used does not narrow the list, and the note below says why
+            val search = remember(query, regex, cfg.regexPreset) { ModSearch.compile(query, regex, cfg.regexPreset) }
+            val found = remember(lib.rows, section, search) {
+                ModSearch.filter(if (section == 0) lib.rows.active else lib.rows.inactive, search)
+            }
+            val rows = remember(found, activeFilter, collections, sort, sizes) {
+                val base = found.rows
                 val filtered = when (activeFilter) {
                     0L -> base
                     NO_COLLECTION -> base.filter { r -> r.mod?.let { CollectionOps.memberIdOf(it) }?.let { it in membership } != true }
@@ -234,8 +253,14 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
                         base.filter { r -> r.mod?.let { CollectionOps.memberIdOf(it) }?.let { it in members } == true }
                     }
                 }
+                // the sort is only this display order of the rows: the load order itself is not touched
                 ModSizes.sortRows(filtered, sizes, sort)
             }
+            // the ready patterns: choosing one is all that is needed, the text that is typed afterwards is just the words to find
+            if (regex && searchOpen) {
+                RegexPresetBar(cfg.regexPreset, onSelect = { p -> vm.updateConfig { it.copy(regexPreset = p) } })
+            }
+            found.error?.let { SearchProblemNote(it) }
             // the load order can be changed by dragging only when the list shows all of it, in the order of the load order
             val canReorder = section == 0 && sort == ModSort.ORDER && query.isBlank() && activeFilter == 0L && !selecting
 
@@ -258,7 +283,6 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
                     items(shown, key = { it.key }) { row ->
                         val ticked = row.key in selection
                         val size = row.mod?.let { sizes[it.key] }
-                        val lifted = reorder.draggingKey == row.key
                         val item: @Composable () -> Unit = {
                             ModRowItem(
                                 row = row,
@@ -281,19 +305,11 @@ fun ModsScreen(vm: AppViewModel, padding: PaddingValues, onGrantStorage: () -> U
                                 onRemoveMissing = { vm.deactivate(row.id) },
                             )
                         }
-                        val body: @Composable () -> Unit = {
+                        Box(Modifier.reorderItem(reorder, this, row.key)) {
                             Column {
                                 item()
                                 HorizontalDivider()
                             }
-                        }
-                        Box(Modifier.reorderItem(reorder, this, row.key)) {
-                            SwipeToToggleRow(
-                                active = row.active,
-                                enabled = row.canToggle && !selecting && !lifted && reorder.draggingKey == null,
-                                onToggle = { vm.toggle(row) },
-                                content = body,
-                            )
                         }
                     }
                 }
@@ -342,6 +358,8 @@ private fun SelectionBar(
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { vm.enableSelected() }) { Text(tr("Enable")) }
             TextButton(onClick = { vm.disableSelected() }) { Text(tr("Disable")) }
+            // one ZIP with the ticked mods, to install in RimDroid or another launcher; the mods themselves stay as they are
+            TextButton(onClick = { vm.askZip(ZipScope.TICKED) }) { Text(tr("Make ZIP…")) }
             TextButton(onClick = { vm.moveSelected(true) }) { Text(tr("Move to top")) }
             TextButton(onClick = { vm.moveSelected(false) }) { Text(tr("Move to bottom")) }
             TextButton(onClick = { adding = true }) { Text(tr("Add to a collection…")) }
@@ -388,7 +406,65 @@ private fun HistoryBar(vm: AppViewModel, undo: Int, redo: Int, differs: Boolean)
     ) {
         TextButton(onClick = { vm.undo() }, enabled = undo > 0) { Text(if (undo > 1) tr("Undo ({0})", undo) else tr("Undo")) }
         TextButton(onClick = { vm.redo() }, enabled = redo > 0) { Text(if (redo > 1) tr("Redo ({0})", redo) else tr("Redo")) }
+        TextButton(
+            onClick = { vm.previewHistory(if (undo > 0) HistoryKind.UNDO else HistoryKind.REDO) },
+            enabled = undo > 0 || redo > 0,
+        ) { Text(tr("Preview")) }
         TextButton(onClick = { vm.restoreFromConfigFile() }, enabled = differs) { Text(tr("Back to ModsConfig.xml")) }
+    }
+}
+
+/**
+ * The ready patterns of the "Regex" button: a chip for each, with its sign (`^`, `$` ...) and what it does in two words,
+ * and one line below that says what the chosen one finds. The text typed in the field is searched as plain text; the pattern
+ * itself is made by [RegexPreset.pattern]. The chosen preset is kept, so the next search starts with it.
+ */
+@Composable
+private fun RegexPresetBar(selected: RegexPreset, onSelect: (RegexPreset) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (preset in RegexPreset.values()) {
+                FilterChip(
+                    selected = preset == selected,
+                    onClick = { onSelect(preset) },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // a sign such as ^ or $ means nothing when it is read aloud: a screen reader says the words only
+                            Text(
+                                preset.symbol,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
+                            Text(tr(preset.label))
+                        }
+                    },
+                )
+            }
+        }
+        Text(
+            tr(selected.hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** Says why the regular expression of the search field is not used. Every mod is shown meanwhile; a screen reader reads the note when it appears. */
+@Composable
+private fun SearchProblemNote(text: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text(
+            tr("All the mods are shown until the pattern is fixed."),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -647,6 +723,20 @@ private fun ModRowItem(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // the RimWorld versions the mod says it supports (not the version of the mod); no line when it names none
+            val versions = remember(mod?.meta?.supportedVersions, game) {
+                mod?.meta?.supportedVersions?.let { SupportedVersions.list(it, game) }
+            }
+            if (versions != null && !versions.isEmpty) {
+                // coloured (green unless chosen otherwise in Settings); the one of the installed game is bold
+                Text(
+                    supportedVersionsText(tr("For RimWorld {0}"), versions),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3, // a long list wraps instead of being cut after the first line
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -115,6 +115,9 @@ private fun Typography.forRtl(): Typography {
 /** Whether the app currently draws the dark (black) scheme. */
 val LocalDarkTheme = staticCompositionLocalOf { false }
 
+/** The saved colour of the supported versions of a mod ([AppConfig.versionColor]; 0 = the default, green). */
+val LocalVersionColor = staticCompositionLocalOf { 0 }
+
 /** True when [themeMode] (one of the `AppConfig.THEME_*` values) means the dark scheme right now. */
 @Composable
 fun isDarkTheme(themeMode: Int): Boolean = when (themeMode) {
@@ -133,12 +136,13 @@ fun RimpyDroidTheme(
     themeMode: Int = AppConfig.THEME_LIGHT,
     accentColor: Int = 0,
     rtl: Boolean = false,
+    versionColor: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val dark = isDarkTheme(themeMode)
     val scheme = remember(dark, accentColor) { schemeOf(accentColor, dark) }
     val typography = remember(rtl) { if (rtl) AppTypography.forRtl() else AppTypography }
-    CompositionLocalProvider(LocalDarkTheme provides dark) {
+    CompositionLocalProvider(LocalDarkTheme provides dark, LocalVersionColor provides versionColor) {
         MaterialTheme(colorScheme = scheme, shapes = AppShapes, typography = typography, content = content)
     }
 }

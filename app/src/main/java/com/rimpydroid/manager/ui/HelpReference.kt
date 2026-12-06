@@ -27,7 +27,7 @@ internal fun helpReference(): List<HelpTopic> {
     group(
         tr("Mods tab: top bar"),
         tr("Save") to tr("Writes ModsConfig.xml. Appears only when automatic saving is off."),
-        tr("Search") to tr("The magnifier opens a search field in place of the title and filters the list as you type. The arrow closes it."),
+        tr("Search") to tr("The magnifier opens a search field in place of the title and filters the list as you type. The .* button offers ready patterns: starts with, ends with, exact match or any word. The arrow closes it."),
         tr("Filter") to tr("Shows only the mods of one collection and chooses the order: load order, name or size. A dot on the button means a filter is on; the chips under the tabs take it off again."),
         tr("Sort") to tr("Orders the active mods using their own rules and the community rules."),
         tr("More") to tr("Opens the menu of actions below."),
@@ -49,7 +49,6 @@ internal fun helpReference(): List<HelpTopic> {
         tr("Notices at the top") to tr("Banners with one-tap buttons such as Enable, Update all, Fetch (records versions for update checks) and Save."),
         tr("Select several mods") to tr("Press and hold a mod, then tick more. The bar at the top enables, disables, moves, adds to a collection or deletes all the ticked mods."),
         tr("Drag handle") to tr("Drag the three lines on an enabled mod to move it. It works when the list is ordered by load order, with no search or filter."),
-        tr("Swipe a mod") to tr("Swipe a row sideways to switch that mod on or off."),
         lbl("Undo / Redo / Back to ModsConfig.xml") to tr("Undo and Redo step through your changes to the load order. Back to ModsConfig.xml returns to the list that is in the file."),
     )
     group(
@@ -124,7 +123,7 @@ internal fun helpReference(): List<HelpTopic> {
         tr("Keep the current order when sorting") to tr("Mods without a rule stay where they are instead of being sorted by name."),
         tr("Check for mod updates on start") to tr("Asks Steam which of your Workshop mods changed."),
         tr("Update all in the notification") to tr("The notification of the daily check has an Update all button. It opens the app and downloads the updates, except for the mods you hold back."),
-        tr("Mods downloaded at the same time") + " / " + tr("Download connections") to tr("Mods at once: 1 to 5. Connections: 2 to 16. Use fewer on weak Wi-Fi. Reset to defaults gives 5 and 16."),
+        tr("Mods downloaded at the same time") + " / " + tr("Download connections") to tr("Mods at once: 1 to 8. Connections: 2 to 16. Use fewer on weak Wi-Fi. Reset to defaults gives 5 and 16."),
         tr("Language") to tr("Chooses the language of the app. Automatic follows the phone."),
         tr("Text size") to tr("Makes the text of the whole app smaller or larger."),
         tr("Offer Workshop links from the clipboard") to tr("When you copy a Workshop link and open the app, it offers to open that link."),
@@ -132,6 +131,7 @@ internal fun helpReference(): List<HelpTopic> {
         tr("App icon shortcuts") to tr("Press and hold the app icon on the home screen for the Workshop, Collections and Lists tabs and for Check for updates."),
         tr("White") + ", " + tr("Black") + ", " + tr("Follow system") to tr("Chooses the theme: white, black or the phone's setting."),
         tr("Accent colour") to tr("White and black. The black can be any colour."),
+        tr("Version colour") to tr("The colour of the RimWorld versions a mod supports. The version of your game is bold."),
         tr("Community sorting rules") to tr("From the RimSort community database. Tells the sorter which mods need a special place."),
         tr("Rescan mods") to tr("Reads the Mods folder and ModsConfig.xml again."),
         tr("View log") + ", " + tr("Last crash") to tr("Copy or Share the log or crash report when you ask for help. Clear and Delete remove them."),

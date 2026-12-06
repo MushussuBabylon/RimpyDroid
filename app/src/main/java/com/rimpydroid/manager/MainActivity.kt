@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -66,7 +67,10 @@ class MainActivity : ComponentActivity() {
             }
             // the shortcuts of the app icon (long press) have their text in the language of the app
             LaunchedEffect(config.language) { publishShortcuts() }
-            RimpyDroidTheme(config.themeMode, config.accentColor, rtl = Lang.isRtl(Lang.resolve(config.language))) {
+            RimpyDroidTheme(
+                config.themeMode, config.accentColor,
+                rtl = Lang.isRtl(Lang.resolve(config.language)), versionColor = config.versionColor,
+            ) {
                 AppRoot(viewModel, onGrantStorage = { requestStorage() })
             }
         }
@@ -95,12 +99,8 @@ class MainActivity : ComponentActivity() {
                 Intent.ACTION_SEND -> {
                     val type = intent.type.orEmpty()
                     if (type.contains("zip", ignoreCase = true)) {
-                        val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
-                            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                        }
+                        // IntentCompat picks the type-safe API on Android 13+ and the old one below, without a deprecation
+                        val uri: Uri? = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                         installZipFrom(uri)
                     } else if (!viewModel.openIncomingText(intent.getStringExtra(Intent.EXTRA_TEXT))) {
                         Toast.makeText(this, tr("No Workshop link found in that text."), Toast.LENGTH_LONG).show()

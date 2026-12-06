@@ -17,6 +17,12 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Lets the app see whether RimDroid is installed, so that the "ZIP ready" window can offer to open it (Android 11+ hides
+         the other apps of the phone otherwise). Nothing else about the other apps is visible through this. -->
+    <queries>
+        <package android:name="com.rimdroid" />
+    </queries>
+
     <application
         android:name=".RimpyDroidApp"
         android:allowBackup="false"
@@ -93,6 +99,17 @@
             android:name=".service.FileJobService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Lets another app (RimDroid, say) read a ZIP of mods that is shared from RimpyDroid; see res/xml/file_paths.xml -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

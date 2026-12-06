@@ -2,21 +2,14 @@ package com.rimpydroid.manager.ui
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -44,7 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-// Moving mods in the load order by dragging, and switching them with a swipe.
+// Moving mods in the load order by dragging.
 
 /**
  * The state of a drag in the list of enabled mods. While a mod is dragged, [local] is the list as the person sees it
@@ -314,46 +306,4 @@ fun DragHandleIcon(modifier: Modifier = Modifier) {
                 }
             },
     )
-}
-
-/**
- * A row that is switched on or off by swiping it to either side. The row slides back after the swipe: what it shows
- * follows from the change of the list.
- */
-@Composable
-fun SwipeToToggleRow(
-    active: Boolean,
-    enabled: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val toggle by rememberUpdatedState(onToggle)
-    val state = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) toggle()
-            false
-        },
-    )
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = enabled,
-        enableDismissFromEndToStart = enabled,
-        gesturesEnabled = enabled,
-        backgroundContent = {
-            val direction = state.dismissDirection
-            if (direction != SwipeToDismissBoxValue.Settled) {
-                val fill = if (active) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-                val onFill = if (active) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
-                Box(
-                    Modifier.fillMaxSize().background(fill).padding(horizontal = 20.dp),
-                    contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
-                ) {
-                    Text(if (active) tr("Disable") else tr("Enable"), color = onFill, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        },
-    ) {
-        // the row must hide the colour behind it when it is at rest
-        Box(Modifier.background(MaterialTheme.colorScheme.background)) { content() }
-    }
 }

@@ -48,6 +48,7 @@ import com.rimpydroid.manager.R
 import com.rimpydroid.manager.core.AppConfig
 import com.rimpydroid.manager.core.GameLocator
 import com.rimpydroid.manager.core.ThemeColors
+import com.rimpydroid.manager.core.WorkshopFolders
 import com.rimpydroid.manager.service.DownloadQueue
 import kotlin.math.roundToInt
 
@@ -300,14 +301,55 @@ private fun DownloadSettingsCard(vm: AppViewModel, cfg: AppConfig) {
             summary = tr("When you copy a Workshop link and open the app, it offers to open that link. The clipboard is looked at once for each copy."),
             trailing = { Switch(checked = cfg.offerCopiedLinks, onCheckedChange = { on -> vm.updateConfig { it.copy(offerCopiedLinks = on) } }) },
         )
+        CardDivider()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(tr("Folder names of new Workshop downloads"), style = MaterialTheme.typography.bodyLarge)
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.NAME_ONLY,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.NAME_ONLY) } },
+                    label = { Text(tr("Name only")) },
+                )
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.NAME_AND_ID,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.NAME_AND_ID) } },
+                    label = { Text(tr("Name and id")) },
+                )
+                FilterChip(
+                    selected = cfg.workshopFolders == WorkshopFolders.FolderStyle.ID_ONLY,
+                    onClick = { vm.updateConfig { it.copy(workshopFolders = WorkshopFolders.FolderStyle.ID_ONLY) } },
+                    label = { Text(tr("Id only")) },
+                )
+            }
+            Text(
+                tr(
+                    "Example: {0}",
+                    when (cfg.workshopFolders) {
+                        WorkshopFolders.FolderStyle.NAME_ONLY -> "Mod Name"
+                        WorkshopFolders.FolderStyle.NAME_AND_ID -> "Mod Name_1234567890"
+                        WorkshopFolders.FolderStyle.ID_ONLY -> "1234567890"
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
+                tr("Only new downloads are named this way; folders that are already there keep their names and are updated in place. A mod is known by its Workshop id, not by its folder name, so updates work with any of them. With the name only, a second mod with the same name gets its id added."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun AppearanceCard(vm: AppViewModel, cfg: AppConfig) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
+    var showVersionPicker by rememberSaveable { mutableStateOf(false) }
     val dark = LocalDarkTheme.current
     val custom = !ThemeColors.isDefault(cfg.accentColor) && ThemeColors.PRESETS.none { it.argb == cfg.accentColor }
+    val customVersion = cfg.versionColor != 0 && ThemeColors.VERSION_PRESETS.none { it.argb == cfg.versionColor }
     SettingsCard(tr("Appearance")) {
         FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
@@ -373,6 +415,44 @@ private fun AppearanceCard(vm: AppViewModel, cfg: AppConfig) {
                 )
             }
         }
+        CardDivider()
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(tr("Version colour"), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                tr("The colour of the RimWorld versions a mod supports. The version of your game is bold."),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (preset in ThemeColors.VERSION_PRESETS) {
+                    FilterChip(
+                        selected = cfg.versionColor == preset.argb,
+                        onClick = { vm.updateConfig { it.copy(versionColor = preset.argb) } },
+                        label = { Text(tr(preset.name)) },
+                        leadingIcon = { ColorDot(ThemeColors.versionColorFor(preset.argb, dark), 16.dp) },
+                    )
+                }
+                FilterChip(
+                    selected = customVersion,
+                    onClick = { showVersionPicker = true },
+                    label = { Text(if (customVersion) tr("Custom") + " " + ThemeColors.toHex(cfg.versionColor) else tr("Custom") + "…") },
+                    leadingIcon = {
+                        ColorDot(ThemeColors.versionColorFor(if (customVersion) cfg.versionColor else ThemeColors.PICKER_START, dark), 16.dp)
+                    },
+                )
+            }
+        }
+    }
+    if (showVersionPicker) {
+        ColourDialog(
+            initial = ThemeColors.versionColorFor(cfg.versionColor, dark),
+            look = ThemeColors::versionColorFor,
+            onUse = { argb ->
+                showVersionPicker = false
+                vm.updateConfig { it.copy(versionColor = argb) }
+            },
+            onDismiss = { showVersionPicker = false },
+        )
     }
     if (showPicker) {
         ColourDialog(
@@ -465,7 +545,13 @@ private fun ColorDot(argb: Int, size: Dp) {
 
 /** Picks any colour with three sliders or a hex code, and shows how it will look on white and on black. */
 @Composable
-private fun ColourDialog(initial: Int, onUse: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun ColourDialog(
+    initial: Int,
+    onUse: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    /** How a colour looks on white (false) or on black (true): the accent and the version colour are made readable in their own way. */
+    look: (Int, Boolean) -> Int = ThemeColors::accentFor,
+) {
     val start = if (ThemeColors.isDefault(initial)) ThemeColors.PICKER_START else initial
     var red by remember { mutableStateOf(ThemeColors.red(start).toFloat()) }
     var green by remember { mutableStateOf(ThemeColors.green(start).toFloat()) }
@@ -510,8 +596,8 @@ private fun ColourDialog(initial: Int, onUse: (Int) -> Unit, onDismiss: () -> Un
                 ChannelSlider("G", green) { setChannels(red, it, blue) }
                 ChannelSlider("B", blue) { setChannels(red, green, it) }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PreviewBox(tr("On white"), ThemeColors.accentFor(argb, false), Color.White)
-                    PreviewBox(tr("On black"), ThemeColors.accentFor(argb, true), Color.Black)
+                    PreviewBox(tr("On white"), look(argb, false), Color.White)
+                    PreviewBox(tr("On black"), look(argb, true), Color.Black)
                 }
             }
         },

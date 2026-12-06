@@ -2,6 +2,7 @@ package com.rimpydroid.manager.core
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
@@ -9,10 +10,15 @@ import java.util.zip.ZipFile
 /** A mod that was put into the Mods folder from a ZIP. [replaced]: it was an update of a mod that was installed already. */
 class ZipInstalledMod(val folder: File, val name: String, val packageId: String, val replaced: Boolean)
 
+/** A mod of a ZIP that could not be put into place ([message] says why); the other mods of the ZIP are not affected. */
+class ZipModFailure(val name: String, val message: String)
+
 class ZipInstallResult(
     val installed: List<ZipInstalledMod>,
     /** Entries that were left out because their names were not safe (see [ZipInstaller.safeRelative]). */
     val unsafeEntries: Int,
+    /** Mods of the ZIP that were unpacked but could not be moved into place. Empty in the usual case. */
+    val failed: List<ZipModFailure> = emptyList(),
 )
 
 /**
@@ -44,6 +50,14 @@ object ZipInstaller {
     const val INCOMING_DIR = ".rimpy-incoming"
 
     private val junkNames = setOf(".ds_store", "thumbs.db", "desktop.ini")
+
+    private val stampCounter = AtomicLong()
+
+    /**
+     * A name part that is different for every install, even two in the same millisecond or two at once: the temporary
+     * folders of two installs must never be the same folder. It has no "-" in it ([sweepLeftovers] splits names at "-").
+     */
+    internal fun uniqueStamp(): String = "${System.currentTimeMillis()}.${stampCounter.incrementAndGet()}"
 
     /**
      * [name] from a ZIP as a path with "/" and without a leading "/", or null when it is not safe: it has a ".."
@@ -121,7 +135,7 @@ object ZipInstaller {
     ): ZipInstallResult {
         if (!modsDir.isDirectory && !modsDir.mkdirs() && !modsDir.isDirectory) throw IOException(Msg.t("Could not create {0}", modsDir.path))
         val zipName = zip.name.removeSuffix(".zip").removeSuffix(".ZIP")
-        val stamp = System.currentTimeMillis()
+        val stamp = uniqueStamp()
         val temps = ArrayList<File>()
         try {
             open(zip).use { zf ->
@@ -205,33 +219,41 @@ object ZipInstaller {
                     unpacked.add(Unpacked(File(modsDir, name), tmp, name, meta))
                 }
 
-                // all of them are complete: now they move into place
+                // all of them are complete: now they move into place. A mod that cannot be moved is reported and the
+                // others go on: a mod that is in place stays in place, and is listed in the result
                 val modsCanon = modsDir.canonicalFile
                 val installed = ArrayList<ZipInstalledMod>()
+                val failed = ArrayList<ZipModFailure>()
                 for ((n, u) in unpacked.withIndex()) {
                     val id = u.meta.packageId.trim().lowercase()
                     val existing = if (id.isNotEmpty()) installedById[id] else null
                     val replaceable = existing != null && existing.isDirectory && existing.canonicalFile.parentFile == modsCanon
-                    val target: File
-                    if (replaceable && existing != null) {
-                        target = existing
-                        val old = File(modsDir, "$OLD_PREFIX$stamp-$n-${target.name}")
-                        FileUtil.deleteRecursive(old)
-                        if (!target.renameTo(old)) throw IOException(Msg.t("Could not replace {0}", target.name))
-                        if (!u.tmp.renameTo(target)) {
-                            old.renameTo(target)
-                            throw IOException(Msg.t("Could not write {0}", target.path))
+                    try {
+                        val target: File
+                        if (replaceable && existing != null) {
+                            target = existing
+                            val old = File(modsDir, "$OLD_PREFIX$stamp-$n-${target.name}")
+                            FileUtil.deleteRecursive(old)
+                            if (!target.renameTo(old)) throw IOException(Msg.t("Could not replace {0}", target.name))
+                            if (!u.tmp.renameTo(target)) {
+                                old.renameTo(target)
+                                throw IOException(Msg.t("Could not write {0}", target.path))
+                            }
+                            temps.remove(u.tmp)
+                            FileUtil.deleteRecursive(old)
+                        } else {
+                            target = freeName(modsDir, u.name)
+                            if (!u.tmp.renameTo(target)) throw IOException(Msg.t("Could not write {0}", target.path))
+                            temps.remove(u.tmp)
                         }
-                        temps.remove(u.tmp)
-                        FileUtil.deleteRecursive(old)
-                    } else {
-                        target = freeName(modsDir, u.name)
-                        if (!u.tmp.renameTo(target)) throw IOException(Msg.t("Could not write {0}", target.path))
-                        temps.remove(u.tmp)
+                        installed.add(ZipInstalledMod(target, u.meta.name.ifBlank { u.name }, id, replaceable))
+                    } catch (e: IOException) {
+                        failed.add(ZipModFailure(u.meta.name.ifBlank { u.name }, e.message ?: e.javaClass.simpleName))
                     }
-                    installed.add(ZipInstalledMod(target, u.meta.name.ifBlank { u.name }, id, replaceable))
                 }
-                return ZipInstallResult(installed, unsafe)
+                // nothing could be put in place at all: that is a failure of the ZIP, as it always was
+                if (installed.isEmpty() && failed.isNotEmpty()) throw IOException(failed[0].message)
+                return ZipInstallResult(installed, unsafe, failed)
             }
         } finally {
             for (t in temps) FileUtil.deleteRecursive(t)
@@ -247,7 +269,7 @@ object ZipInstaller {
         var n = 0
         for (f in modsDir.listFiles().orEmpty()) {
             val name = f.name
-            if (name.startsWith(UNZIP_PREFIX) || name == INCOMING_DIR) {
+            if (name.startsWith(UNZIP_PREFIX) || name == INCOMING_DIR || name.startsWith(Trash.RESTORE_PREFIX)) {
                 if (FileUtil.deleteRecursive(f)) n++
             } else if (name.startsWith(OLD_PREFIX) && f.isDirectory) {
                 // ".rimpy-old-<stamp>-<n>-<folder name>"

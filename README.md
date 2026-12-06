@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-green?style=flat-square" alt="Android 8.0+">
-  <img src="https://img.shields.io/badge/Version-1.0-blue?style=flat-square" alt="Version 1.0">
+  <img src="https://img.shields.io/badge/Version-1.1-blue?style=flat-square" alt="Version 1.1">
   <img src="https://img.shields.io/badge/Languages-16-orange?style=flat-square" alt="16 languages">
   <img src="https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square" alt="MIT License">
 </p>
@@ -38,16 +38,22 @@ A free, open-source mod manager for **RimWorld on Android**, in the spirit of Ri
 
 ## Main features
 
-- **Workshop** search and browse, background downloads, one-tap updates (only changed parts are fetched).
-- **Load order:** sort like RimPy / RimSort, drag to reorder, select several mods, undo and redo.
+- **Workshop:** search and browse the Steam Workshop, download in the background (up to 8 mods at a time), update with one tap (only the changed parts are fetched), resume after the network drops, and a size check before a big download. Share a Workshop or collection link into the app, or copy one and open the app. In the Steam browser, tap the **+** on the upper right corner of a mod's picture to put it on a download list without opening its page; the **Download** button at the bottom then downloads everything on the list (and the mod whose page is open).
+- **Mods tab:** *Active* and *Inactive* lists with a switch on every row. Every row shows the RimWorld versions the mod supports: green by default (change the colour in *Settings → Appearance → Version colour*), with the version of your game in bold. Search (with ready regular-expression patterns), filter by collection, and sort by load order, name or size. Press and hold a mod to select several, then enable, disable, move, add to a collection, make a ZIP or delete them.
+- **Load order:** sort like RimPy / RimSort, drag to reorder, undo and redo (each message names the mod), a *Preview* of what the next undo or redo does, and a comparison of two load orders.
 - **Problems:** missing dependencies, wrong order, incompatible or outdated mods, with one-tap fixes.
+- **Updates:** *Update all* in one tap, hold back the updates of a mod, read the Steam change notes before updating, and an optional daily check with a notification (off by default).
 - **Collections:** keep a Workshop collection as one unit, or make your own. Each has its own folder with copies of its mods, so you can restore them or share them as a ZIP. Mods that are *not* from the Workshop (local ones) can be in a collection too: they are copied and known by their folder name.
-- **Lists, save check, ZIP install, clean up, recycle bin, backups** of `ModsConfig.xml`.
-- **16 languages**, including Arabic and Persian (right to left). Light, dark or system theme with your own accent colour.
+- **Lists and save check:** a list remembers which mods are enabled and in what order. Pick a RimWorld `.rws` save to see which of its mods are missing, installed but off, or enabled but unknown to the save, then make a list, download the missing mods or switch on the save's load order.
+- **ZIP files:** *Make ZIP* packs your mods (the ticked ones, the enabled ones or all of them); *Install from ZIP* takes several ZIP files at once.
+- **Storage and safety:** a recycle bin, the biggest mods, clean-up of duplicate copies and backups of `ModsConfig.xml`.
+- **Download folder names:** *Settings → Downloads* chooses name only (default), name and id, or id only.
+- **16 languages**, including Arabic and Persian (right to left). Light, dark or system theme with your own accent colour, and a text size from 85 % to 150 %.
 
 ## Tips
 
-- On the **Mods** tab: the magnifier searches, **Filter** picks a collection, and **Sort** chooses the order.
+- On the **Mods** tab: tap the switch of a mod to enable or disable it. The magnifier searches (the **.\*** button next to the field shows ready patterns: **^** starts with, **$** ends with, **^$** exact match, **|** any word, **.\*** your own regular expression. Pick one and type plain words, there is nothing to write), **Filter** picks a collection, and **Sort** chooses the order.
+- **Make ZIP** (in the Mods menu) puts your mods in a ZIP in `RimpyDroid/Exports`, which you can share to another app. RimDroid cannot receive shared files, so the dialog has **Open RimDroid**: pick the ZIP in its mod installer.
 - If Steam does not connect, try a VPN or another DNS.
 - Mods without a `packageId` in `About.xml` cannot be put in the load order.
 - Only public Workshop items can be downloaded.
@@ -88,16 +94,22 @@ No account and no personal data: the app signs in to Steam anonymously and only 
 
 ## أهم المزايا
 
-- **الورشة:** بحث وتصفح، تنزيل في الخلفية، تحديث بنقرة واحدة (تُجلب الأجزاء المتغيرة فقط).
-- **ترتيب التحميل:** ترتيب مثل RimPy وRimSort، سحب لإعادة الترتيب، تحديد عدة مودات، تراجع وإعادة.
+- **الورشة:** بحث وتصفح في ورشة Steam، تنزيل في الخلفية (حتى 8 مودات معاً)، تحديث بنقرة واحدة (تُجلب الأجزاء المتغيرة فقط)، استئناف تلقائي بعد انقطاع الشبكة، وفحص للحجم قبل التنزيل الكبير. يمكنك مشاركة رابط مود أو مجموعة من الورشة مع التطبيق، أو نسخه ثم فتح التطبيق. وفي متصفح Steam اضغط علامة **+** في الزاوية العليا اليمنى من صورة المود لإضافته إلى قائمة تنزيل دون فتح صفحته، ثم يُنزّل زر **تنزيل** في الأسفل كل ما في القائمة (والمود المفتوح صفحته).
+- **تبويب المودات:** قائمتا *المفعّلة* و*غير المفعّلة* مع مفتاح تبديل في كل صف. يعرض كل صف إصدارات RimWorld التي يدعمها المود بلون أخضر افتراضياً (غيّر اللون من *الإعدادات ← المظهر ← لون الإصدارات*)، ويظهر إصدار لعبتك بخط عريض. بحث (مع أنماط تعابير نمطية جاهزة)، وتصفية حسب المجموعة، وترتيب حسب ترتيب التحميل أو الاسم أو الحجم. اضغط مطولاً على مود لتحديد عدة مودات، ثم فعّلها أو عطّلها أو انقلها أو أضفها إلى مجموعة أو اصنع منها ZIP أو احذفها.
+- **ترتيب التحميل:** ترتيب مثل RimPy وRimSort، سحب لإعادة الترتيب، تراجع وإعادة (كل رسالة تذكر اسم المود)، و*معاينة* لما ستفعله الخطوة التالية، ومقارنة بين ترتيبين.
 - **المشاكل:** اعتماديات ناقصة، ترتيب خاطئ، مودات متعارضة أو قديمة، مع إصلاح بنقرة واحدة.
+- **التحديثات:** *تحديث الكل* بنقرة واحدة، وإيقاف تحديثات مود معيّن، وقراءة ملاحظات التغييرات من Steam قبل التحديث، وفحص يومي اختياري مع إشعار (متوقف افتراضياً).
 - **المجموعات:** احتفظ بمجموعة من الورشة كوحدة واحدة أو أنشئ مجموعتك. لكل مجموعة مجلد خاص بنسخ من مودّاتها، فيمكنك استرجاعها أو مشاركتها بملف ZIP. والمودات **غير القادمة من الورشة** (المحلية) يمكن إضافتها إلى مجموعة أيضاً: تُنسخ وتُعرف باسم مجلدها.
-- **القوائم، فحص ملف الحفظ، التثبيت من ZIP، التنظيف، سلة المحذوفات، نسخ احتياطية** لملف `ModsConfig.xml`.
-- **16 لغة** منها العربية والفارسية (من اليمين إلى اليسار). مظهر فاتح أو داكن أو حسب النظام، مع لون مميز تختاره.
+- **القوائم وفحص ملف الحفظ:** تحفظ القائمة المودات المفعّلة وترتيبها. اختر ملف حفظ `.rws` من RimWorld لترى المودات الناقصة والمثبّتة غير المفعّلة والمفعّلة التي لا يعرفها الحفظ، ثم أنشئ قائمة أو نزّل الناقص أو فعّل ترتيب الحفظ.
+- **ملفات ZIP:** *إنشاء ZIP* يضم مودّاتك (المحددة أو المفعّلة أو كلها)، و*التثبيت من ZIP* يقبل عدة ملفات ZIP دفعة واحدة.
+- **التخزين والأمان:** سلة محذوفات، وأكبر المودات حجماً، وتنظيف النسخ المكررة، ونسخ احتياطية لملف `ModsConfig.xml`.
+- **أسماء مجلدات التنزيل:** *الإعدادات ← التنزيلات* تختار الاسم فقط (الافتراضي) أو الاسم مع المعرّف أو المعرّف فقط.
+- **16 لغة** منها العربية والفارسية (من اليمين إلى اليسار). مظهر فاتح أو داكن أو حسب النظام، مع لون مميز تختاره، وحجم نص من 85 إلى 150 بالمئة.
 
 ## نصائح
 
-- في تبويب **المودات**: العدسة للبحث، و**تصفية** لاختيار مجموعة، و**ترتيب** لاختيار طريقة الترتيب.
+- في تبويب **المودات**: اضغط مفتاح التبديل في صف المود لتفعيله أو تعطيله. العدسة للبحث (والزر **.\*** بجانب الحقل يعرض أنماطاً جاهزة: **^** يبدأ بـ، **$** ينتهي بـ، **^$** تطابق تام، **|** أي كلمة، **.\*** تعبيرك النمطي الخاص. اختر نمطاً واحداً واكتب كلمات عادية، فلا شيء تكتبه من الرموز)، و**تصفية** لاختيار مجموعة، و**ترتيب** لاختيار طريقة الترتيب.
+- **إنشاء ZIP** (في قائمة المودات) يضع مودّاتك في ملف ZIP داخل `RimpyDroid/Exports` ويمكنك مشاركته مع تطبيق آخر. أما RimDroid فلا يستقبل الملفات المشاركة، لذلك في النافذة زر **فتح RimDroid**: اختر الملف من مثبّت المودات فيه.
 - إن لم يتصل التطبيق بـ Steam فجرّب VPN أو DNS آخر.
 - المودات التي ليس لها `packageId` في `About.xml` لا يمكن وضعها في ترتيب التحميل.
 - لا يمكن تنزيل إلا عناصر الورشة العامة.

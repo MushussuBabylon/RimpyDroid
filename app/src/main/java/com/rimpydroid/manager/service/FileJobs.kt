@@ -8,7 +8,10 @@ import com.rimpydroid.manager.core.FolderSync
 import com.rimpydroid.manager.core.JobCancelled
 import com.rimpydroid.manager.core.JobControl
 import com.rimpydroid.manager.core.JobProgress
+import com.rimpydroid.manager.core.ZipBatchEntry
+import com.rimpydroid.manager.core.ZipBatchResult
 import com.rimpydroid.manager.core.ZipInstallResult
+import com.rimpydroid.manager.core.ZipOutcome
 import com.rimpydroid.manager.core.ZipResult
 import com.rimpydroid.manager.ui.tr
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +53,8 @@ data class FileJobResult(
     val restore: FolderRestore? = null,
     /** For a ZIP that was unpacked into the Mods folder. */
     val install: ZipInstallResult? = null,
+    /** For several ZIP files installed as one job: what became of each of them (one ZIP is [install], as it always was). */
+    val batch: ZipBatchResult? = null,
     val cancelled: Boolean = false,
     val error: String? = null,
     /** For a ZIP: how many mods of the collection are not in it (not installed, and no copy in its folder). */
@@ -217,6 +222,8 @@ object FileJobs {
 
 /** What to tell the person about [this] result; null when there is nothing worth saying. */
 fun FileJobResult.message(): String? {
+    // several ZIP files: the totals (a cancel is in them: "ZIP files not installed (cancelled)")
+    batch?.let { return it.summary().ifEmpty { tr("No mod was found in \"{0}\". A mod has an About/About.xml file.", title) } }
     if (cancelled) {
         return when (kind) {
             JobKind.COPY -> tr("Copying to the folder of \"{0}\" cancelled.", title)
@@ -261,6 +268,7 @@ fun FileJobResult.message(): String? {
         val parts = ArrayList<String>()
         if (fresh > 0) parts.add(if (fresh == 1) tr("Installed 1 mod from \"{0}\".", title) else tr("Installed {0} mods from \"{1}\".", fresh, title))
         if (updated > 0) parts.add(if (updated == 1) tr("1 mod was replaced by the newer copy.") else tr("{0} mods were replaced by the newer copy.", updated))
+        if (r.failed.isNotEmpty()) parts.add(tr("Could not put in place: {0}", r.failed.joinToString(", ") { it.name }))
         if (r.unsafeEntries > 0) parts.add(tr("Unsafe files skipped: {0}.", r.unsafeEntries))
         return parts.joinToString(" ")
     }
@@ -274,3 +282,17 @@ fun FileJobResult.message(): String? {
     }
     return null
 }
+
+/** What to tell about one ZIP of a batch: the same words as for a ZIP that is installed alone. */
+fun ZipBatchEntry.message(): String = when (outcome) {
+    ZipOutcome.NOT_STARTED -> tr("\"{0}\" was not installed because the job was cancelled.", name)
+    else -> FileJobResult(
+        JobKind.INSTALL, 0L, name,
+        install = install,
+        cancelled = outcome == ZipOutcome.CANCELLED,
+        error = error,
+    ).message().orEmpty()
+}
+
+/** Whether everything of this ZIP was installed (the report marks the ones that were not). */
+val ZipBatchEntry.isWell: Boolean get() = outcome == ZipOutcome.INSTALLED && install?.failed.isNullOrEmpty()

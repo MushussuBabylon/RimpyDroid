@@ -122,7 +122,7 @@ jobs:
               -storepass "$KEY_PASSWORD" \
               -keypass "$KEY_PASSWORD" > /dev/null 2>&1
 
-            echo "::warning title=No signing key is set::This APK is signed with a one-off key. It cannot be installed over an earlier version (uninstall that one first), and the next build gets another key. Add the two repository secrets from the README to fix this."
+            echo "::warning title=No signing key is set::This APK is signed with a one-off key. It cannot be installed over an earlier version (uninstall that one first), and the next build gets another key. Add the repository secrets SIGNING_KEYSTORE_BASE64 and SIGNING_PASSWORD to fix this."
 
             {
               echo "### This APK is signed with a one-off key"
@@ -130,7 +130,7 @@ jobs:
               echo "No signing key is set for the repository, so this build made its own. Such an APK cannot be installed over an"
               echo "earlier version (uninstall that one first), and the next build is signed with a different key."
               echo "To keep updating the same install, add the secrets \`SIGNING_KEYSTORE_BASE64\` and \`SIGNING_PASSWORD\`"
-              echo "(Settings > Secrets and variables > Actions); the README, section \"Signing key\", explains how."
+              echo "(Settings > Secrets and variables > Actions)."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -150,7 +150,17 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          ./gradlew assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
+          # A download that the server refused for now (429, a timeout, a 5xx) is tried again; a real build error is not.
+          for attempt in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon --stacktrace --console=plain 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ] || ! grep -q -E "Received status code (429|5[0-9][0-9])|Too Many Requests|timed out|Connection reset" build.log; then
+              exit 1
+            fi
+            echo "::warning title=A download was refused::Trying again in $((attempt * 45)) seconds (attempt $((attempt + 1)) of 3)."
+            sleep $((attempt * 45))
+          done
 
       - name: List the build errors in the run summary
         if: failure()
@@ -274,7 +284,17 @@ jobs:
       - name: Run the tests
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee test.log
+          # A download that the server refused for now (429, a timeout, a 5xx) is tried again; a real build error is not.
+          for attempt in 1 2 3; do
+            if ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee test.log; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ] || ! grep -q -E "Received status code (429|5[0-9][0-9])|Too Many Requests|timed out|Connection reset" test.log; then
+              exit 1
+            fi
+            echo "::warning title=A download was refused::Trying again in $((attempt * 45)) seconds (attempt $((attempt + 1)) of 3)."
+            sleep $((attempt * 45))
+          done
 
       - name: List the failures in the run summary
         if: failure()

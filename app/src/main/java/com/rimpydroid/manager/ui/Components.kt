@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,11 +37,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.rimpydroid.manager.core.Bidi
+import com.rimpydroid.manager.core.Msg
 import com.rimpydroid.manager.core.Severity
+import com.rimpydroid.manager.core.SupportedVersions
+import com.rimpydroid.manager.core.ThemeColors
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,6 +65,45 @@ fun warningColor(): Color = if (LocalDarkTheme.current) Color(0xFFFFB74D) else C
 
 @Composable
 fun okColor(): Color = if (LocalDarkTheme.current) Color(0xFF81C784) else Color(0xFF1B6E2B)
+
+/**
+ * The colour of the RimWorld versions a mod supports: green unless another colour was chosen in Settings, and not tied to
+ * the accent colour (the accent can be black or white). It is made readable on the white and on the black scheme.
+ */
+@Composable
+fun versionColor(): Color = Color(ThemeColors.versionColorFor(LocalVersionColor.current, LocalDarkTheme.current))
+
+/**
+ * The supported versions in colour: [template] is the sentence with "{0}" where the versions go ("For RimWorld {0}", or just
+ * "{0}"), the versions have the chosen colour ([versionColor]), and the one that is the installed game's is bold. The words
+ * of the sentence keep the colour of the Text that shows this. In a right-to-left language the versions are one island, as
+ * [Msg.fill] makes them.
+ */
+@Composable
+fun supportedVersionsText(template: String, list: SupportedVersions.VersionList): AnnotatedString {
+    val colour = versionColor()
+    val rtl = Msg.rtl
+    return remember(template, list, colour, rtl) {
+        buildAnnotatedString {
+            val at = template.indexOf("{0}")
+            if (at >= 0) {
+                append(template.substring(0, at))
+            } else {
+                append(template)
+                append(' ')
+            }
+            if (rtl) append(Bidi.FSI)
+            for ((i, p) in list.parts.withIndex()) {
+                if (i > 0) append(", ")
+                if (p.isGame) withStyle(SpanStyle(color = colour, fontWeight = FontWeight.Bold)) { append(p.text) }
+                else withStyle(SpanStyle(color = colour)) { append(p.text) }
+            }
+            if (list.hidden > 0) append(" +" + list.hidden)
+            if (rtl) append(Bidi.PDI)
+            if (at >= 0) append(template.substring(at + 3))
+        }
+    }
+}
 
 @Composable
 fun severityColor(severity: Severity?): Color = when (severity) {
@@ -104,6 +155,69 @@ fun shareText(context: Context, title: String, text: String) {
         // no app can share text
     } catch (e: RuntimeException) {
         // the text is too big to be handed over (Android's limit is about 1 MB)
+    }
+}
+
+/** The package name of RimDroid, the launcher that runs RimWorld on a phone. */
+const val RIMDROID_PACKAGE = "com.rimdroid"
+
+/**
+ * The intent that opens RimDroid, or null when it is not installed. Android 11 and later hide the other apps of the phone
+ * unless the manifest names them (see the "queries" of the manifest). RimDroid takes mods only through its own mod installer
+ * (it has no entry in the share sheet), so opening it is as far as another app can help.
+ */
+fun rimDroidLaunchIntent(context: Context): Intent? = try {
+    context.packageManager.getLaunchIntentForPackage(RIMDROID_PACKAGE)
+} catch (e: RuntimeException) {
+    null
+}
+
+/** Opens RimDroid. Returns false when it is not installed or would not open. */
+fun openRimDroid(context: Context): Boolean {
+    val intent = rimDroidLaunchIntent(context) ?: return false
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }
+}
+
+/**
+ * Offers the ZIP files [files] to other apps through Android's share sheet (to send them to a friend or a cloud drive, or to
+ * an app that takes a shared ZIP of mods; RimDroid is not one of them, see [openRimDroid]). The files are handed over as
+ * "content://" links of the app's FileProvider with permission to read just these files. Returns false when nothing was
+ * shared: the files are gone, or no app on the phone takes a ZIP.
+ */
+fun shareZipFiles(context: Context, files: List<File>, title: String): Boolean {
+    val existing = files.filter { it.isFile }
+    if (existing.isEmpty()) return false
+    return try {
+        val authority = context.packageName + ".fileprovider"
+        val uris = ArrayList<Uri>(existing.size)
+        for (f in existing) uris.add(FileProvider.getUriForFile(context, authority, f))
+        val send = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+        send.type = "application/zip"
+        send.putExtra(Intent.EXTRA_SUBJECT, title)
+        // the grant has to be on the intent and on its clip, or the chooser does not pass it on to the app that is picked
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val clip = ClipData.newRawUri(title, uris[0])
+        for (i in 1 until uris.size) clip.addItem(ClipData.Item(uris[i]))
+        send.clipData = clip
+        context.startActivity(Intent.createChooser(send, title))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: IllegalArgumentException) {
+        false // a file the provider has no rule for
+    } catch (e: SecurityException) {
+        false
     }
 }
 

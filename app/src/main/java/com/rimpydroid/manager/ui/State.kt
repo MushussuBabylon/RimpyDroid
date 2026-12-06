@@ -1,8 +1,10 @@
 package com.rimpydroid.manager.ui
 
+import android.net.Uri
 import com.rimpydroid.manager.core.DownloadPlan
 import com.rimpydroid.manager.core.GameVersion
 import com.rimpydroid.manager.core.HeldMod
+import com.rimpydroid.manager.core.HistoryPreview
 import com.rimpydroid.manager.core.IgnoreKey
 import com.rimpydroid.manager.core.Issue
 import com.rimpydroid.manager.core.ModEntry
@@ -150,6 +152,36 @@ class DependentsAsk(
 
 /** A batch of downloads that is big (or does not fit): the person says whether to go on. */
 class SizeAsk(val plans: List<DownloadPlan>, val check: SizeCheck)
+
+/** Which mods of the Mods tab go into a ZIP. */
+enum class ZipScope { TICKED, ENABLED, ALL }
+
+/**
+ * The question "make a ZIP of which mods, and what is it called?". [counts] is how many mods each scope would pack
+ * (Core and the DLC are never in it); [stamp] is the time that goes into the name that is suggested.
+ */
+class ZipAsk(val scope: ZipScope, val counts: Map<ZipScope, Int>, val stamp: String)
+
+/** A ZIP made from the Mods tab that is finished: the window that offers to share it. [notes] say what was left out. */
+class ZipReady(val title: String, val files: List<File>, val bytes: Long, val mods: Int, val notes: List<String>)
+
+/** Which step of the history a preview is about. */
+enum class HistoryKind { UNDO, REDO }
+
+/** The open preview of the next undo or redo: what it would change ([preview]), and how many steps each way there are. Only a description. */
+class HistoryPreviewState(val kind: HistoryKind, val preview: HistoryPreview, val undoSteps: Int, val redoSteps: Int)
+
+/** A ZIP file that the person picked to install: [name] is what the file is called (by the app that owns it). */
+class ZipPick(val uri: Uri, val name: String)
+
+/** Several ZIP files were picked: the person is asked once before they are installed. */
+class ZipInstallAsk(val picks: List<ZipPick>)
+
+/** What a batch of ZIP files came to: the totals, one [ZipReportRow] for each ZIP, and the new mods that are not enabled yet. */
+class ZipReport(val title: String, val summary: String, val rows: List<ZipReportRow>, val enableIds: List<String>)
+
+/** One line of the report of a batch of ZIP files: [ok] when everything of that ZIP was installed. */
+class ZipReportRow(val text: String, val ok: Boolean)
 
 /** The save file that is being looked at (the page [Page.SaveCheck]). */
 class OpenedSave(val fileName: String, val info: SaveInfo)

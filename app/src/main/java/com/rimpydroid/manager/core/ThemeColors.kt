@@ -39,6 +39,36 @@ object ThemeColors {
      */
     fun presetLabel(preset: Preset, dark: Boolean): String = if (preset.argb == 0 && dark) "White" else preset.name
 
+    /**
+     * The colours on offer in Settings for the RimWorld versions a mod supports. [Preset.argb] 0 is the default, green;
+     * every other colour is shown as it is defined (see [versionColorFor], which makes any saved colour readable).
+     */
+    val VERSION_PRESETS: List<Preset> = listOf(
+        Preset("Green", 0),
+        Preset("Blue", 0xFF1565C0.toInt()),
+        Preset("Teal", 0xFF00695C.toInt()),
+        Preset("Orange", 0xFFB23C00.toInt()),
+        Preset("Red", 0xFFB71C1C.toInt()),
+        Preset("Purple", 0xFF6A1B9A.toInt()),
+        Preset("Pink", 0xFFAD1457.toInt()),
+    )
+
+    /** The default colour of the versions: green, dark enough to read on white ... */
+    val VERSION_GREEN_ON_WHITE: Int = 0xFF1B6E2B.toInt()
+
+    /** ... and light enough to read on black. */
+    val VERSION_GREEN_ON_BLACK: Int = 0xFF81C784.toInt()
+
+    /**
+     * The colour to draw the supported versions of a mod in: the default green when [saved] is 0, otherwise the saved
+     * colour made readable on white ([dark] false) or on black ([dark] true), like [accentFor] does for the accent.
+     */
+    fun versionColorFor(saved: Int, dark: Boolean): Int = when {
+        saved == 0 -> if (dark) VERSION_GREEN_ON_BLACK else VERSION_GREEN_ON_WHITE
+        dark -> ensureContrast(saved, BLACK, MIN_ON_BLACK)
+        else -> ensureContrast(saved, WHITE, MIN_ON_WHITE)
+    }
+
     /** Where the colour picker starts when nothing custom was chosen yet. */
     val PICKER_START: Int = 0xFF1565C0.toInt()
 

@@ -21,10 +21,10 @@ android {
         applicationId = "com.rimpydroid.manager"
         minSdk = 26
         targetSdk = 35
-        // versionName is what people read ("1.0"). versionCode is what Android compares: it may only go up, or an
-        // installed copy cannot be updated by this one.
+        // versionName is what people read ("1.1"). versionCode is the whole number that Android compares: it must never go
+        // down, or an installed copy refuses to be replaced by this one.
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.1"
     }
 
     // The signing key is deliberately NOT in the repository: whoever can read it can sign an "update" of this app
@@ -118,7 +118,7 @@ kotlin {
 dependencies {
     // --- UI -------------------------------------------------------------------
     implementation(platform("androidx.compose:compose-bom:2025.06.01"))
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")
@@ -126,7 +126,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // the daily check for mod updates (only when the person turns it on)
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
@@ -134,10 +134,12 @@ dependencies {
     implementation("in.dragonbra:javasteam:1.8.0")
     implementation("in.dragonbra:javasteam-depotdownloader:1.8.0")
     // JavaSteam needs these on the classpath at runtime (see its README):
-    implementation("org.bouncycastle:bcprov-jdk18on:1.83")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // 1.5.7-16 asks for compileSdk 37 (Android Gradle Plugin 9); this one builds with compileSdk 36.
     implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
-    implementation("org.tukaani:xz:1.11")
+    implementation("org.tukaani:xz:1.12")
     // Used directly to configure timeouts of the Steam HTTP client.
+    // 5.5.1 asks for compileSdk 37, which needs Android Gradle Plugin 9; this version builds with compileSdk 36.
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
 
     testImplementation("junit:junit:4.13.2")

@@ -49,6 +49,23 @@ class LoadOrderHistory(private val limit: Int = DEFAULT_LIMIT) {
         return null
     }
 
+    /**
+     * The list that [undo] would give back from [current], without doing it: nothing is taken from the history, so the
+     * counts and the next [undo] or [redo] are exactly what they were. Null when there is nothing to undo.
+     */
+    @Synchronized
+    fun peekUndo(current: List<String>): List<String>? = lastDifferent(undoSteps, current)
+
+    /** The list that [redo] would give back from [current], without doing it (see [peekUndo]). */
+    @Synchronized
+    fun peekRedo(current: List<String>): List<String>? = lastDifferent(redoSteps, current)
+
+    // the steps are taken from the end; one that equals the current list would do nothing and is passed over, as undo and redo do
+    private fun lastDifferent(steps: List<List<String>>, current: List<String>): List<String>? {
+        for (i in steps.indices.reversed()) if (steps[i] != current) return steps[i]
+        return null
+    }
+
     @Synchronized
     fun clear() {
         undoSteps.clear()
